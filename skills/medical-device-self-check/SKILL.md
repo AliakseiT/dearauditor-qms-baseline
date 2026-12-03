@@ -38,17 +38,22 @@ The parts map to the legal tests (details in
 Keep two answers apart, and give them for each target country:
 
 - **Feature answer.** No device features, device features, or borderline.
-- **Market answer.** One of four:
-  - *placed on the market or put into service*: supply or an online service
-    in a business-related context, paid or free, and tools used on patients or
-    clients;
-  - *in-house at a health institution* (MDR Art. 5(5), see path 3);
+- **Market answer.** Needed only when there are device or borderline
+  features. One of:
+  - *placed on the market*: supply or an online service in a business-related
+    context, paid or free;
+  - *put into service*: a clinic, practice, or practitioner using the tool on
+    its own patients or clients;
+  - *in-house at a health institution* (MDR Art. 5(5), see path 3): only for
+    tools the institution's own staff use within it, not apps that patients use
+    at home (MDCG 2023-1 section 3.2.3);
   - *personal use only*, strictly for the builder's own health;
   - *unsettled*: free sharing by a private person with no business context, and
     publication of source code only. Name the facts that point each way:
     regularity of supply, the product's characteristics and risk, the supplier's
     intentions, and any company, association, ads, donations, sponsorship, or
     app-store listing.
+  - *unknown*: the facts from step 2 are missing. List which ones.
 
   If it is placed on the market, whoever does that under their own name is the
   manufacturer (MDR Art. 2(30)).
@@ -140,7 +145,7 @@ Search user-facing text for claims that create a medical purpose. Trigger
 words: diagnose, detect, screen, predict, risk of, monitor (a condition), treat,
 therapy, dose, dosage, manage (a disease), prevent, symptom checker, triage,
 clinically proven, doctor-approved, replaces your doctor, "tells you if", ask a
-doctor, second opinion.
+doctor, second opinion, fertile, ovulation, safe days, contraception.
 
 Also flag framing that tries to escape the rules: "for education only",
 "research prototype", "wellness", "coach", "readiness", "insights", "not a
@@ -177,7 +182,8 @@ Recommend one path, then list the others briefly. In order of effort:
 
 1. **Keep the shared version non-device.** Remove or hold back the device
    features and keep the wording neutral. Recommend this only if the product
-   stays useful without them.
+   stays useful without them. If there are no device features, the advice is
+   to keep it that way and re-check on the triggers in step 10.
 2. **Keep device features for personal use.** Use them for your own health only.
    Not on patients, clients, or other people.
 3. **Build it inside a health institution.** Only for tools that the
@@ -187,7 +193,9 @@ Recommend one path, then list the others briefly. In order of effort:
    Conditions (a) to (h) apply: among them no transfer to another legal entity,
    an appropriate QMS, a documented justification that no equivalent device on
    the market meets the patient group's needs, Annex I compliance, a public
-   declaration, and review of clinical experience. The exemption does not cover
+   declaration, and review of clinical experience. For IVD software the
+   institution's laboratory must also comply with EN ISO 15189 or national
+   equivalents (IVDR Art. 5(5)(c)). The exemption does not cover
    manufacture on an industrial scale, and Member States may restrict it.
    MDCG 2023-1 adds limits that matter for builders:
    - Apps that patients use outside the institution, for example to enter or
@@ -200,16 +208,21 @@ Recommend one path, then list the others briefly. In order of effort:
    - Use across sites is possible only within one legal entity (section 3.4).
 
    Switzerland has the same route under MedDO Art. 9, with notification to
-   Swissmedic under Art. 18. Individuals, start-ups, and patient groups cannot
-   use this path themselves. The baseline's "In-house clinical software" profile
+   Swissmedic under Art. 18. A health institution is "an organisation the
+   primary purpose of which is the care or treatment of patients or the
+   promotion of public health" (MDR Art. 2(36)). Builders, start-ups, and
+   patient groups cannot use this path for their own products. Whether a
+   one-person practice qualifies is for the national authority to say. The baseline's "In-house clinical software" profile
    and its in-house justification record template are where an institution
    records its own basis; the baseline does not assert the exemption for it.
-4. **Join an existing manufacturer** that already holds certification and can
-   take the feature into its product.
+4. **Use or join an existing manufacturer.** Use a CE-marked product that
+   already does the job, or bring the feature to a manufacturer that holds
+   certification and can take it into its product.
 5. **Certify it yourself.** Under MDR Rule 11, software that provides
    information used for diagnostic or therapeutic decisions, or that monitors
    physiological processes, is class IIa or higher and needs a notified body.
    If a wrong output could cause death or irreversible harm, it is class III.
+   Software for contraception is class IIb under Rule 15.
    Class I covers only the remaining software, such as the conception-support
    app in MDCG 2019-11. Class I needs no notified body, but still needs a QMS
    (Art. 10(9)), technical documentation, clinical evaluation, post-market
@@ -240,7 +253,9 @@ with no "you seem to be at risk" message.
 Do not tell the user to delete anything. Suggest, in this order:
 
 1. Turn the device features off in the shared build, or stop sharing that
-   build, until the user picks a path. Keep safety resources on.
+   build, until the user picks a path. For a tool used inside a clinic or
+   practice, stop using the device feature on patients until then. Keep safety
+   resources on.
 2. Tell current users what changed and why, and that they should follow their
    clinician's instructions rather than the old feature.
 3. Keep the old version, its prompts, and its outputs. They are the record of

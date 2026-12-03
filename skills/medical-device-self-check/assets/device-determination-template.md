@@ -13,7 +13,7 @@ on it for a product others will use.
 
 Feature answer: <no device features / device features / borderline>, because <one sentence>.
 
-Market answer: <placed on the market or put into service / in-house at a health institution / personal use only / unsettled>, because <one sentence>.
+Market answer: <placed on the market / put into service / in-house at a health institution / personal use only / unsettled / unknown / not needed (no device features)>, because <one sentence>.
 
 Countries assessed: <list>. Not assessed: <list>.
 

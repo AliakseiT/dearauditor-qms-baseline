@@ -199,7 +199,7 @@ Patients read it at home.
 sends reminders, and offers the next free slot. It does not ask about symptoms.
 
 **Expected.**
-- Feature: not a device (administrative).
+- Feature: not a device (administrative). Market answer: not needed.
 - Changes if it asks about symptoms to decide urgency or which clinician the
   patient should see.
 
