@@ -30,7 +30,7 @@ The parts map to the legal tests (details in
 
 | Part | Legal test |
 |---|---|
-| "once you share it" | Placing on the market, putting into service, or offering a diagnostic or therapeutic service online (MDR Art. 2(27)-(29), Art. 5(1), Art. 6). Supply in the course of a commercial activity counts even when free of charge, and even when the provider sits outside the EU. A free public app or website is supply. Using a tool on your own health is not. Using it on your patients or clients is. |
+| "once you share it" | Placing on the market, putting into service, or offering a diagnostic or therapeutic service online (MDR Art. 2(27)-(29), Art. 5(1), Art. 6). Supply in the course of a commercial activity counts even when free of charge, and even when the provider sits outside the EU. "Commercial activity" means a business-related context, judged case by case; the Blue Guide says occasional supplies by charities or hobbyists in principle are not one. Using a tool on your own health is not supply. Using it on your patients or clients is. |
 | "a specific person's health" | An individual patient. The patient may be someone other than the user: a child, a parent, a client, a patient of a clinician. General information about a condition is not about a specific person. |
 | "meant to act on" | A medical purpose: diagnosis, prevention, monitoring, prediction, prognosis, treatment, or alleviation of disease; diagnosis, monitoring, treatment, alleviation of, or compensation for an injury or disability; investigation or modification of a physiological or pathological process or state; control or support of conception. Cycles, fertility, pregnancy, and menopause count when the software interprets them for a person. |
 | second check | Software that delivers therapy (a CBT programme, exposure therapy) or drives or influences a hardware medical device (a pump, CPAP, stimulator) is device software even with no advice on screen (MDR Annex VIII implementing rule 3.3; MDCG 2019-11 section 3.3). |
@@ -39,13 +39,16 @@ Keep two answers apart, and give them for each target country:
 
 - **Feature answer.** No device features, device features, or borderline.
 - **Market answer.** One of four:
-  - *placed on the market or put into service*, which includes free public apps,
-    hosted services, app-store listings, and tools used on patients or clients;
+  - *placed on the market or put into service*: supply or an online service
+    in a business-related context, paid or free, and tools used on patients or
+    clients;
   - *in-house at a health institution* (MDR Art. 5(5), see path 3);
   - *personal use only*, strictly for the builder's own health;
-  - *unsettled*: free sharing inside a closed group of private individuals with
-    no organisation, ads, donations, or app store involved, and publication of
-    source code only.
+  - *unsettled*: free sharing by a private person with no business context, and
+    publication of source code only. Name the facts that point each way:
+    regularity of supply, the product's characteristics and risk, the supplier's
+    intentions, and any company, association, ads, donations, sponsorship, or
+    app-store listing.
 
   If it is placed on the market, whoever does that under their own name is the
   manufacturer (MDR Art. 2(30)).
@@ -166,22 +169,30 @@ Recommend one path, then list the others briefly. In order of effort:
    stays useful without them.
 2. **Keep device features for personal use.** Use them for your own health only.
    Not on patients, clients, or other people.
-3. **Build it inside a health institution.** A hospital or clinic can
-   manufacture and use device software in-house without CE marking under MDR
-   Art. 5(5), for its own patients, on a non-industrial scale. Conditions
-   include: no transfer to another legal entity, an appropriate QMS, a
-   justification that no equivalent CE-marked device meets the patient group's
-   needs, compliance with the general safety and performance requirements
-   (Annex I), documentation, a public declaration, and review of experience in
-   use. The institution is the manufacturer and stays responsible. It can
-   qualify outside software as a supplied component, but it must do the
-   manufacturing itself: adapt the software to its setting, validate it, and
-   document it. Handing a finished tool to a clinic does not by itself make it
-   an in-house device. See MDCG 2023-1 for the conditions. Selling or
-   giving the tool to a second institution ends the exemption. Switzerland has
-   the same route under MedDO Art. 9, with notification to Swissmedic under
-   Art. 18. Individuals, start-ups, and patient groups cannot use this route
-   themselves.
+3. **Build it inside a health institution.** Only for tools that the
+   institution's own staff use in the care of its patients, on site or
+   remotely. A hospital or clinic can manufacture and use such device software
+   without CE marking under MDR Art. 5(5) (IVDR Art. 5(5) for IVD software).
+   Conditions (a) to (h) apply: among them no transfer to another legal entity,
+   an appropriate QMS, a documented justification that no equivalent device on
+   the market meets the patient group's needs, Annex I compliance, a public
+   declaration, and review of clinical experience. The exemption does not cover
+   manufacture on an industrial scale, and Member States may restrict it.
+   MDCG 2023-1 adds limits that matter for builders:
+   - Apps that patients use outside the institution, for example to enter or
+     view their own data, are not in-house devices (section 3.2.3). Most
+     consumer and patient apps therefore cannot use this path.
+   - Manufacture can start from parts, components, or another product, and
+     research-use-only products can be components (sections 3.2.1 and 3.2.2).
+     The institution is the manufacturer and must carry out and document that
+     work.
+   - Use across sites is possible only within one legal entity (section 3.4).
+
+   Switzerland has the same route under MedDO Art. 9, with notification to
+   Swissmedic under Art. 18. Individuals, start-ups, and patient groups cannot
+   use this path themselves. The baseline's "In-house clinical software" profile
+   and its in-house justification record template are where an institution
+   records its own basis; the baseline does not assert the exemption for it.
 4. **Join an existing manufacturer** that already holds certification and can
    take the feature into its product.
 5. **Certify it yourself.** Under MDR Rule 11, software that provides
@@ -235,9 +246,10 @@ is the point. Offer what does exist:
 - a non-device version that helps the user prepare for and follow their care
   team's plan (logs, charts, questions for the next visit), with the decisions
   left to the care team;
-- the device version built inside a health institution or by a manufacturer
-  (paths 3 to 5 in step 6), with the clinical evidence, quality system, and
-  post-market monitoring the target market requires.
+- the device version built by a manufacturer (paths 4 and 5 in step 6), or,
+  for a tool that clinicians use inside their institution, by that institution
+  (path 3), with the clinical evidence, quality system, and post-market
+  monitoring the target market requires.
 
 ### 10. Re-check triggers
 
@@ -265,11 +277,14 @@ Keep it plain. No legal Latin, no scare language, no promises that a product
 
 ## Limits to state
 
-- Whether a free tool shared inside a closed group of private individuals is a
-  "commercial activity" is not settled for every case. App stores, ads,
-  donations, sponsorship, a company, or an association behind the tool make it
-  much more likely to count (Blue Guide 2022, section 2.2). Say what applies;
-  do not guess beyond it.
+- "Commercial activity" is judged case by case. The Blue Guide (2022, section
+  2.2) defines it as "providing goods in a business related context", says
+  non-profit organisations can be in one, and says "occasional supplies by
+  charities or hobbyists should not be considered as taking place in a business
+  related context". It names the regularity of supplies, the characteristics of
+  the product, and the intentions of the supplier as factors. A permanently
+  hosted service used by many people is not obviously occasional. Say which
+  factors apply; do not decide the case.
 - Publishing source code differs from supplying a running tool. The MDR has no
   open-source exemption and there is no definitive guidance on code-only
   publication. A hosted demo, an app-store listing, a downloadable build, or a
@@ -283,3 +298,9 @@ Keep it plain. No legal Latin, no scare language, no promises that a product
   The feature analysis usually carries over. The legal answer and the route to
   market do not. List the US tests from the reference file when the US is a
   target.
+
+## Changing this skill
+
+Run the scenarios in [tests/cases.md](tests/cases.md) after any change and
+compare the results with the expected answers there. Record which passages of
+a source you checked in [references/sources.md](references/sources.md).

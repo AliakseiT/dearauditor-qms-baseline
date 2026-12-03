@@ -1,8 +1,9 @@
 # Legal tests behind the control question
 
 Primary texts paraphrased below. Quote the source, not this file, when the user
-needs a citation. Check the current consolidated text before relying on a
-detail; guidance documents are revised.
+needs a citation. [sources.md](sources.md) lists the texts and which passages
+were checked against them. Check the current consolidated text before relying
+on a detail; guidance documents are revised.
 
 ## EU: Regulation (EU) 2017/745 (MDR)
 
@@ -44,9 +45,21 @@ detail; guidance documents are revised.
   experience review and corrective action. Devices must also meet the general
   safety and performance requirements of Annex I, and the exemption does not
   cover manufacturing on an industrial scale. Only health institutions qualify,
-  and the institution is the manufacturer. It may build on supplied software
-  but must carry out and document the manufacturing itself. MDCG 2023-1
-  explains the conditions.
+  and the institution is the manufacturer.
+- **MDCG 2023-1 (health institution exemption, January 2023).**
+  - Manufacture can include making a device "from parts or components of a
+    device or of another type of product or from an existing device", combining
+    products into a new device, or modifying a device (section 3.2.1).
+  - Use can be physical or, for software, remote, as long as the device is not
+    made available to another legal entity (section 3.2.2). Research-use-only
+    products can be components of an in-house device (section 3.2.2, notes).
+  - Not in-house: "Medical device applications where patients can use the
+    application outside the health institution, e.g. by entering or accessing
+    medical data that are subsequently used by the healthcare professional"
+    (section 3.2.3).
+  - Several hospitals can be one legal entity; national rules decide (section 3.4).
+  - "Industrial scale" has no definition; volume, commercial aspects, and the
+    manufacturing process are weighed case by case (section 3.11).
 - **Art. 15(2), person responsible for regulatory compliance.** Micro and small
   enterprises need not employ one but must have one permanently and continuously
   at their disposal.
@@ -83,6 +96,17 @@ detail; guidance documents are revised.
   that the institution's laboratory complies with EN ISO 15189 or applicable
   national provisions.
 
+## EU: Blue Guide on product rules (2022/C 247/01)
+
+- **Section 2.2, making available.** "Commercial activity is understood as
+  providing goods in a business related context. Non-profit organisations may
+  be considered as carrying out commercial activities if they operate in such a
+  context. This can only be appreciated on a case by case basis taking into
+  account the regularity of the supplies, the characteristics of the product,
+  the intentions of the supplier, etc. In principle, occasional supplies by
+  charities or hobbyists should not be considered as taking place in a business
+  related context."
+
 ## EU guidance and case law
 
 - **MDCG 2019-11 rev.1 (Qualification and classification of software).**
@@ -103,10 +127,12 @@ detail; guidance documents are revised.
     software (Annex I, note f.1). The note is about laboratory information
     systems, where the lab sets the limits. Do not stretch it to consumer apps
     that set their own ranges or add meaning.
-- **CJEU C-329/16 Snitem (7 December 2017).** Software that uses
-  patient-specific data to detect, for example, contraindications, drug
-  interactions, or excessive doses is a medical device even though it does not
-  act on the body.
+- **CJEU C-329/16 Snitem and Philips France (7 December 2017).** Software
+  with at least one function that uses patient-specific data to detect, for
+  example, contraindications, drug interactions, or excessive doses is, for that
+  function, a medical device, even if it does not act in or on the human body.
+  The ruling interprets the former Directive 93/42/EEC; the MDR definition
+  keeps the same logic.
 
 ## Switzerland
 
@@ -115,8 +141,9 @@ detail; guidance documents are revised.
   notifying Swissmedic before first use.
 - **IvDO (SR 812.219)** has parallel provisions for IVD software. Check its
   in-house and notification articles in the current text before citing them.
-- Manufacturers outside Switzerland need a Swiss authorised representative
-  (CH-REP) to place devices on the Swiss market.
+- **MedDO Art. 51.** Manufacturers based outside Switzerland may place devices
+  on the Swiss market only through an authorised representative based in
+  Switzerland (CH-REP).
 - **nFADP (SR 235.1)** for personal data, regardless of device status.
 
 ## United States
@@ -137,10 +164,10 @@ detail; guidance documents are revised.
 
 ## Open questions to state, not resolve
 
-- "Commercial activity" for free tools shared among private individuals with no
-  organisation behind them. App stores, ads, donations, sponsorship, or an
-  association behind the tool make it much more likely to count (Blue Guide
-  2022, section 2.2).
+- Whether a free tool from a private builder is supplied in a business-related
+  context. The Blue Guide gives the factors and treats occasional hobbyist
+  supply as outside it in principle; a permanently hosted service used by many
+  people is a harder case.
 - Publication of source code only, versus running a service.
 - Borderline wording such as "track", "insights", or "coach" where the output
   edges toward personal health recommendations.
