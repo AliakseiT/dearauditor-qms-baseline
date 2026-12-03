@@ -30,7 +30,7 @@ The parts map to the legal tests (details in
 
 | Part | Legal test |
 |---|---|
-| "once you share it" | Placing on the market, putting into service, or offering a diagnostic or therapeutic service online (MDR Art. 2(27)-(29), Art. 5(1), Art. 6). Supply in the course of a commercial activity counts even when free of charge, and even when the provider sits outside the EU. "Commercial activity" means a business-related context, judged case by case; the Blue Guide says occasional supplies by charities or hobbyists in principle are not one. Using a tool on your own health is not supply. Using it on your patients or clients is. |
+| "once you share it" | Placing on the market, putting into service, or offering a diagnostic or therapeutic service online (MDR Art. 2(27)-(29), Art. 5(1), Art. 6). Supply in the course of a commercial activity counts even when free of charge, and even when the provider sits outside the EU. Online diagnostic or therapeutic services under Art. 6(2) need the same commercial-activity context, paid or free. "Commercial activity" means a business-related context, judged case by case; the Blue Guide says occasional supplies by charities or hobbyists in principle are not one. Using a tool on your own health is not supply. Using it on your patients or clients is. |
 | "a specific person's health" | An individual patient. The patient may be someone other than the user: a child, a parent, a client, a patient of a clinician. General information about a condition is not about a specific person. |
 | "meant to act on" | A medical purpose: diagnosis, prevention, monitoring, prediction, prognosis, treatment, or alleviation of disease; diagnosis, monitoring, treatment, alleviation of, or compensation for an injury or disability; investigation or modification of a physiological or pathological process or state; control or support of conception. Cycles, fertility, pregnancy, and menopause count when the software interprets them for a person. |
 | second check | Software that delivers therapy (a CBT programme, exposure therapy) or drives or influences a hardware medical device (a pump, CPAP, stimulator) is device software even with no advice on screen (MDR Annex VIII implementing rule 3.3; MDCG 2019-11 section 3.3). |
@@ -60,7 +60,9 @@ collapse it into yes or no.
 
 ### 1. Read before asking
 
-Read what the project says about itself and what it does. Look at:
+Read what the project says about itself and what it does. If there is no code
+yet and the user only describes an idea, work from the description, say so in
+the output, and skip the file:line evidence. Otherwise look at:
 
 - `README*`, landing-page or store text, `docs/`, release notes;
 - UI strings, onboarding screens, notifications, email templates;
@@ -91,8 +93,12 @@ Ask at most these, in one message, and skip any the repository already answers:
 
 Build a table with one row per feature or agent tool:
 
-| Feature | Output | About a specific person? | Medical purpose? | EU verdict | Other markets | Why, and the fact that would change it |
-|---|---|---|---|---|---|---|
+| Feature | Output | About a specific person? | Medical purpose? | EU verdict | Likely EU class | Other markets | Why, and the fact that would change it |
+|---|---|---|---|---|---|---|---|
+
+Fill "Likely EU class" only for device features, from Rule 11 (or Rule 15, or
+the IVDR rules), and write "open" when the consequence of a wrong output is
+unclear. Step 6 depends on it.
 
 Verdicts: **not a device**, **device**, **borderline**. Start from the patterns
 in [references/feature-patterns.md](references/feature-patterns.md). Rules of
@@ -106,9 +112,14 @@ thumb:
   device function even if it stores nothing. The user's message is the
   person-specific input. A "not medical advice" line in the prompt or the UI
   changes nothing.
+- A schedule, threshold, or default that the builder ships is the builder's
+  advice, even when the user can switch it off. Reminders at times the user or
+  their clinician entered are not.
 - Re-displaying a result that another device already computed (a watch's own
-  rhythm alert, a meter's own flag) is display, not the app's own device
-  function. Adding analysis, trends, or advice on top of it is.
+  rhythm alert, a meter's own flag), unchanged, is display, not the app's own
+  device function, even when a carer sees it. It becomes the app's own function
+  when the app applies its own thresholds, adds analysis, trends, or advice, or
+  decides who gets alerted.
 - MDR or IVDR is decided per function, and only one applies to each. Software
   that derives information from specimen examination (lab values, test strips,
   blood glucose meter readings) points to the IVDR, which also covers

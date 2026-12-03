@@ -36,4 +36,4 @@ answer. When a feature matches more than one row, the stricter row wins.
 | "Wellness" or "metabolic health" branding on a product that targets a condition | Device if it targets the condition | Branding does not qualify a product. The test is who it is for and what it says about their condition. |
 | Peer community, forum, sharing experiences | Not a device | Communication between people. Changes if the product itself generates personal medical recommendations inside it. |
 | Exporting or sending data to a clinician or an EHR | Not a device on its own | Communication. MDCG: communication modules alone are not device software. |
-| Alerts to a carer or clinician when readings cross a threshold | Device | Monitoring for a medical purpose. Rule 11 class IIa or higher; IIb for vital parameters where a change means immediate danger. |
+| Alerts to a carer or clinician when readings cross a threshold the app sets or evaluates | Device | Monitoring for a medical purpose. Rule 11 class IIa or higher; IIb for vital parameters where a change means immediate danger. |
