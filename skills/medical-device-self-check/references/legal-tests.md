@@ -49,8 +49,10 @@ detail; guidance documents are revised.
   provide information from the examination of specimens derived from the human
   body, for example about a physiological or pathological state, a
   predisposition, or to predict treatment response or define therapeutic measures.
-- Software that interprets lab results, self-test results, or meter readings for
-  a specific person is usually IVD software, not MDR software.
+- Software that derives information about a person's condition from lab
+  results, self-test results, or meter readings is usually IVD software.
+  Software that recommends treatment from those readings, such as insulin
+  doses, is MDR software (MDCG 2019-11 examples).
 - Most IVD classes, including self-testing (Annex VIII Rule 4: class C, with
   some class B exceptions such as glucose and pregnancy), need a notified body.
 - **Art. 5(5)** has the same in-house route as the MDR, with an added condition

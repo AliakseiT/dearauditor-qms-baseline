@@ -11,7 +11,9 @@ on it for a product others will use.
 > Once you share it, does it tell anyone something about a specific person's
 > health that they are meant to act on?
 
-Overall answer: <no / yes / borderline>, because <one sentence>.
+Feature answer: <no device features / device features / borderline>, because <one sentence>.
+
+Market answer: <placed on the market / own use only / unsettled>, because <one sentence>.
 
 ## Feature assessment
 

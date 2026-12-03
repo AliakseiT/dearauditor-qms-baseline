@@ -25,12 +25,21 @@ The three parts map to the legal tests (details in
 
 | Part | Legal test |
 |---|---|
-| "once you share it" | Placing on the market or putting into service. Free of charge still counts. Building it for yourself does not. |
+| "once you share it" | Placing on the market or putting into service. Supply in the course of a commercial activity counts even when free of charge. Building it for yourself does not. Free sharing between private individuals with no organisation behind it is not settled (see Limits). |
 | "a specific person's health" | An individual patient. The patient may be someone other than the user: a child, a parent, a client, a patient of a clinician. General information about a condition is not about a specific person. |
 | "meant to act on" | A medical purpose: diagnosis, prevention, monitoring, prediction, prognosis, treatment, or alleviation of disease, injury, or disability. |
 
-A "yes" to all three parts means the feature is likely device software. The
-person or organisation that shares it is then its manufacturer.
+Keep two answers apart:
+
+- **Feature answer.** "A specific person's health" plus "meant to act on"
+  makes a feature device software, whoever ends up using it.
+- **Market answer.** "Once you share it" decides whether the device rules bite:
+  *placed on the market*, *not placed* (own use), or *unsettled* (free private
+  sharing). If it is placed on the market, whoever does that under their own
+  name is the manufacturer (MDR Art. 2(30)).
+
+Report both. "Device feature, market status unsettled" is a legitimate answer;
+do not collapse it into yes or no.
 
 ## Workflow
 
@@ -73,8 +82,13 @@ Verdicts: **not a device**, **device**, **borderline**. Use the patterns in
   recommends for a specific person, for a medical purpose, is a device function.
 - An LLM that writes person-specific health advice is a device function even
   when every answer is different and even when the prompt says "not medical advice".
-- A feature that interprets lab, test, or self-test results falls under the IVD
-  rules (IVDR in the EU), not the general device rules.
+- MDR or IVDR: if the output is information about a person's condition derived
+  from specimen results (lab values, self-test strips, glucose meter readings),
+  the IVDR is likely. If the output recommends treatment (a dose, a therapy
+  change), the MDR applies even when it uses those readings: MDCG 2019-11 lists
+  insulin dose recommendations as MDR software, usually class IIb under Rule 11.
+  When a feature does both, say both may apply and that MDCG 2019-11 section 3
+  decides.
 - When the user is a lay person, mark it. Lay use raises the usability and
   labelling bar, it does not lower the qualification.
 - When unsure, say **borderline** and state which fact would decide it.
@@ -130,7 +144,33 @@ For paths 3 to 5, point to the DearAuditor QMS baseline adoption profiles:
 features, the "Digital health app" and "App with AI" profiles list what a
 non-device product should still keep (privacy, security, AI management).
 
-### 7. Re-check triggers
+### 7. If it is already shared
+
+Do not tell the user to delete anything. Suggest, in this order:
+
+1. Turn the device features off in the shared build, or stop sharing that
+   build, until a path is chosen.
+2. Tell current users plainly what changed and why, and that they should
+   follow their clinician's instructions rather than the old feature.
+3. Keep the old version, its prompts, and its outputs: they are the record of
+   what was shared.
+4. If anyone may have been harmed by an output, advise getting regulatory
+   advice promptly and contacting the national authority (for example
+   Swissmedic, BfArM).
+
+### 8. When the user wants to keep a device feature
+
+Say honestly when no non-device version keeps the feature's value. For
+example, an AI coach that adjusts a child's insulin dose has no non-device
+form: the dose advice is the point. Offer what does exist:
+
+- a non-device version that helps the user prepare for and follow their care
+  team's plan (logs, charts, questions for the next visit), with the decisions
+  left to the care team;
+- the device version built with or by a health institution or a manufacturer
+  (paths 3 to 5 in step 6), with the clinical evidence and monitoring that needs.
+
+### 9. Re-check triggers
 
 Tell the user to run this check again when they add a feature that interprets
 data, add an integration with a device or lab, change who receives the tool,
@@ -139,8 +179,9 @@ enter a new country, or change the store or website text.
 ## Output format
 
 1. One line: screening aid, not regulatory advice.
-2. Overall answer in one sentence: likely not a device / likely a device /
-   borderline, and the single fact that decides it.
+2. Two answers in one or two sentences: the feature answer (no device
+   features / device features / borderline) and the market answer (placed on
+   the market / own use / unsettled), each with the single fact that decides it.
 3. The feature table.
 4. Wording hits with file:line.
 5. Recommended path and the alternatives.
