@@ -27,6 +27,12 @@ files in `references/` and `assets/` next to it.
 
 Then ask the agent, for example: "Is this app a medical device if I share it?"
 
+## Checking a change
+
+Each skill has a `tests/cases.md` file with scenarios and expected answers, and
+a `references/sources.md` file that lists the texts used and which passages were
+checked against them.
+
 ## Status and licence
 
 Screening aids, not regulatory advice. They are not controlled documents of this
