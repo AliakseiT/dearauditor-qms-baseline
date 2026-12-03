@@ -13,7 +13,9 @@ on it for a product others will use.
 
 Feature answer: <no device features / device features / borderline>, because <one sentence>.
 
-Market answer: <placed on the market / own use only / unsettled>, because <one sentence>.
+Market answer: <placed on the market or put into service / in-house at a health institution / personal use only / unsettled>, because <one sentence>.
+
+Countries assessed: <list>. Not assessed: <list>.
 
 ## Feature assessment
 
@@ -47,9 +49,8 @@ exposing them.>
 - the audience or country changes;
 - store, website, or README wording changes.
 
-## Approval
+## Human review (optional)
 
-| Role | Name | Date | Signature |
-|---|---|---|---|
-| Product owner | | | |
-| Reviewer (optional) | | | |
+Owner: <name, date>
+
+Reviewer: <name, role, date>

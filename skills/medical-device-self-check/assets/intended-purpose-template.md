@@ -2,6 +2,9 @@
 
 Version: <x.y> · Date: <yyyy-mm-dd> · Owner: <name>
 
+Draft written with a screening aid. Not a regulatory opinion and not a signed
+declaration. Every line must be true of the software's behaviour.
+
 ## What it is for
 
 <One or two sentences in plain words. Say what the product does, not what it

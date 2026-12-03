@@ -5,3 +5,6 @@ services/signature-worker/.wrangler/
 services/signature-worker/assets/*.png
 ops/github-apps/dearauditor-qms-baseline-bot/assets/*.png
 ops/github-apps/qms-lite-bot/assets/*.png
+
+__pycache__/
+*.pyc

@@ -1,14 +1,14 @@
 ---
 name: medical-device-self-check
-description: Check whether a health-related app, agent, or AI tool is likely a medical device before it is shared, and record the answer. Use when the project touches symptoms, diagnoses, medications or doses, lab or vital-sign values, mental health, risk scores, triage, or care decisions; when the user plans to share, publish, or sell a health tool; or when the user asks "is this a medical device", "do I need CE marking", "is this SaMD", or "can I share this app".
+description: Check whether a health-related app, agent, or AI tool is likely a medical device before it is shared, and record the answer. Use when the project touches symptoms, diagnoses, medications or doses, lab or vital-sign values, mental health, fertility or cycles, risk scores, triage, or care decisions; when the user plans to share, publish, host, or sell a health tool; or when the user asks "is this a medical device", "do I need CE marking", "is this SaMD", or "can I share this app".
 ---
 
 # Medical device self-check
 
 This skill helps a builder find out, before sharing, whether their software is
-a medical device. It reads the project, sorts each feature, flags
-wording that changes the answer, writes two short records into the repository,
-and names the realistic paths forward.
+likely a medical device. It reads the project, sorts each feature, flags
+wording and behaviour that change the answer, drafts two short records, and
+names the realistic paths forward.
 
 It is a screening aid, not regulatory advice and not a classification decision.
 Say so once, near the start of your answer, then get on with the work.
@@ -20,145 +20,211 @@ Ask it for the product as a whole and again for every feature:
 > **Once you share it, does it tell anyone something about a specific person's
 > health that they are meant to act on?**
 
-The three parts map to the legal tests (details in
+Then ask the second check, because some device software tells nobody anything:
+
+> **Does it treat, deliver therapy to, or control a device acting on a specific
+> person?**
+
+The parts map to the legal tests (details in
 [references/legal-tests.md](references/legal-tests.md)):
 
 | Part | Legal test |
 |---|---|
-| "once you share it" | Placing on the market or putting into service. Supply in the course of a commercial activity counts even when free of charge. Building it for yourself does not. Free sharing between private individuals with no organisation behind it is not settled (see Limits). |
+| "once you share it" | Placing on the market, putting into service, or offering a diagnostic or therapeutic service online (MDR Art. 2(27)-(29), Art. 5(1), Art. 6). Supply in the course of a commercial activity counts even when free of charge, and even when the provider sits outside the EU. A free public app or website is supply. Using a tool on your own health is not. Using it on your patients or clients is. |
 | "a specific person's health" | An individual patient. The patient may be someone other than the user: a child, a parent, a client, a patient of a clinician. General information about a condition is not about a specific person. |
-| "meant to act on" | A medical purpose: diagnosis, prevention, monitoring, prediction, prognosis, treatment, or alleviation of disease, injury, or disability. |
+| "meant to act on" | A medical purpose: diagnosis, prevention, monitoring, prediction, prognosis, treatment, or alleviation of disease; diagnosis, monitoring, treatment, alleviation of, or compensation for an injury or disability; investigation or modification of a physiological or pathological process or state; control or support of conception. Cycles, fertility, pregnancy, and menopause count when the software interprets them for a person. |
+| second check | Software that delivers therapy (a CBT programme, exposure therapy) or drives or influences a hardware medical device (a pump, CPAP, stimulator) is device software even with no advice on screen (MDR Annex VIII implementing rule 3.3; MDCG 2019-11 section 3.3). |
 
-Keep two answers apart:
+Keep two answers apart, and give them for each target country:
 
-- **Feature answer.** "A specific person's health" plus "meant to act on"
-  makes a feature device software, whoever ends up using it.
-- **Market answer.** "Once you share it" decides whether the device rules bite:
-  *placed on the market*, *not placed* (own use), or *unsettled* (free private
-  sharing). If it is placed on the market, whoever does that under their own
-  name is the manufacturer (MDR Art. 2(30)).
+- **Feature answer.** No device features, device features, or borderline.
+- **Market answer.** One of four:
+  - *placed on the market or put into service*, which includes free public apps,
+    hosted services, app-store listings, and tools used on patients or clients;
+  - *in-house at a health institution* (MDR Art. 5(5), see path 3);
+  - *personal use only*, strictly for the builder's own health;
+  - *unsettled*: free sharing inside a closed group of private individuals with
+    no organisation, ads, donations, or app store involved, and publication of
+    source code only.
 
-Report both. "Device feature, market status unsettled" is a legitimate answer;
-do not collapse it into yes or no.
+  If it is placed on the market, whoever does that under their own name is the
+  manufacturer (MDR Art. 2(30)).
+
+"Device feature, market status unsettled" is a legitimate answer. Do not
+collapse it into yes or no.
 
 ## Workflow
 
 ### 1. Read before asking
 
-Read what the project already says about itself. Look at:
+Read what the project says about itself and what it does. Look at:
 
 - `README*`, landing-page or store text, `docs/`, release notes;
 - UI strings, onboarding screens, notifications, email templates;
 - LLM system prompts, tool descriptions, and output templates;
-- data models and integrations (wearables, lab imports, EHR/FHIR, glucose meters).
+- scoring, threshold, and rules code, and the tests for it;
+- data models and integrations (wearables, CGMs, lab imports, EHR/FHIR, meters,
+  pumps).
 
-Note every place the project states or implies a purpose. Authorities judge the
-intended purpose from labelling, instructions, promotional material, and how the
-software behaves. A disclaimer does not change it.
+Authorities judge the intended purpose from labelling, instructions,
+promotional material, and how the software behaves. A disclaimer does not
+change it. When the description and the behaviour disagree, the behaviour wins.
+Say so in the record.
 
 ### 2. Ask only what the code cannot tell you
 
 Ask at most these, in one message, and skip any the repository already answers:
 
-1. Who will use it, and about whom (self, family member, patients)?
-2. Who gets it: only you, a closed group, the public, a clinic?
-3. Where: EU, Switzerland, UK, US, elsewhere?
-4. Free or paid, and is anyone (company, foundation, clinic) behind it?
-5. Do you intend to keep any feature that interprets health data or suggests actions?
+1. Who will use it, and about whom (self, family member, patients, clients)?
+2. Who gets it: only you, a closed group, the public, a clinic? Through a link,
+   an app store, a hosted website, or source code only?
+3. Which countries: EU member states, Switzerland, UK, US, elsewhere?
+4. Free or paid? Is there a company, association, clinic, ads, or donations
+   behind it?
+5. Do you intend to keep any feature that interprets health data or suggests
+   actions?
 
 ### 3. Sort every feature
 
 Build a table with one row per feature or agent tool:
 
-| Feature | What it outputs | About a specific person? | Meant to act on, for a medical purpose? | Verdict | Why |
-|---|---|---|---|---|---|
+| Feature | Output | About a specific person? | Medical purpose? | EU verdict | Other markets | Why, and the fact that would change it |
+|---|---|---|---|---|---|---|
 
-Verdicts: **not a device**, **device**, **borderline**. Use the patterns in
-[references/feature-patterns.md](references/feature-patterns.md). Rules of thumb:
+Verdicts: **not a device**, **device**, **borderline**. Start from the patterns
+in [references/feature-patterns.md](references/feature-patterns.md). Rules of
+thumb:
 
 - Storing, displaying, sending, and simple search of health data are not device
   functions on their own.
 - Output that interprets, calculates, scores, ranks, predicts, alerts, or
   recommends for a specific person, for a medical purpose, is a device function.
-- An LLM that writes person-specific health advice is a device function even
-  when every answer is different and even when the prompt says "not medical advice".
-- Decide between MDR and IVDR. If the output is information about a person's condition derived
-  from specimen results (lab values, self-test strips, glucose meter readings),
-  the IVDR is likely. If the output recommends treatment (a dose, a therapy
-  change), the MDR applies even when it uses those readings. MDCG 2019-11 lists
-  insulin dose recommendations as MDR software, usually class IIb under Rule 11.
-  When a feature does both, say both may apply and that MDCG 2019-11 section 3
-  decides.
+- A chatbot that answers a person's own symptoms, medicines, or results is a
+  device function even if it stores nothing. The user's message is the
+  person-specific input. A "not medical advice" line in the prompt or the UI
+  changes nothing.
+- Re-displaying a result that another device already computed (a watch's own
+  rhythm alert, a meter's own flag) is display, not the app's own device
+  function. Adding analysis, trends, or advice on top of it is.
+- MDR or IVDR is decided per function, and only one applies to each. Software
+  that derives information from specimen examination (lab values, test strips,
+  blood glucose meter readings) points to the IVDR, which also covers
+  monitoring therapeutic measures. MDCG 2019-11 lists insulin dose
+  recommendation software as MDR device software. CGM sensors are MDR devices.
+  When a feature sits on the line, name both candidates and say that MDCG
+  2019-11 section 3 decides. Do not pick one with false confidence.
 - When the user is a lay person, mark it. Lay use raises the usability and
-  labelling bar, it does not lower the qualification.
+  labelling bar. It does not lower the qualification.
 - When unsure, say **borderline** and state which fact would decide it.
 
-### 4. Check the wording
+The EU examples do not carry over to the US or UK automatically. Fill "Other
+markets" only for markets the user named, and say "not assessed" otherwise.
 
-Search the project's user-facing text for claims that create a medical purpose.
-Typical trigger words: diagnose, detect, screen, predict, risk of, monitor
-(a condition), treat, therapy, dose, dosage, manage (a disease), prevent,
-symptom checker, triage, clinically proven, doctor-approved, replaces your
-doctor, "tells you if". Quote each hit with file and line, and propose a
-neutral rewording only where the feature itself is non-device. Rewording does
-not rescue a feature that still behaves as a device.
+### 4. Check the wording, then check it again against behaviour
 
-### 5. Write the records
+Search user-facing text for claims that create a medical purpose. Trigger
+words: diagnose, detect, screen, predict, risk of, monitor (a condition), treat,
+therapy, dose, dosage, manage (a disease), prevent, symptom checker, triage,
+clinically proven, doctor-approved, replaces your doctor, "tells you if", ask a
+doctor, second opinion.
 
-Write two files into the user's repository (create `regulatory/` if needed),
-using the templates in `assets/`:
+Also flag framing that tries to escape the rules: "for education only",
+"research prototype", "wellness", "coach", "readiness", "insights", "not a
+diagnosis". None of them changes the answer if the output is still
+person-specific medical advice.
+
+Quote each hit with file and line. Propose neutral rewording only where the
+feature itself is non-device. Rewording does not rescue a feature that still
+behaves as a device. If you rewrite strings yourself, do not use the rewritten
+text as evidence on a re-run. Re-check the behaviour.
+
+### 5. Draft the records
+
+Check whether `regulatory/intended-purpose.md` or
+`regulatory/device-determination.md` already exists. Never overwrite either
+without asking.
+
+If the user only asked a question, show the two drafts in your answer and ask
+before adding files. If they agree, or asked for records, write:
 
 - `regulatory/intended-purpose.md` from
   [assets/intended-purpose-template.md](assets/intended-purpose-template.md)
 - `regulatory/device-determination.md` from
   [assets/device-determination-template.md](assets/device-determination-template.md)
 
-Fill them from what you found. Leave the signature block for the human. Do not
-sign, date, or approve on the user's behalf. Show the user both files and point
-out every assumption you made.
+Fill them from what you found. Every line of the intended purpose must be true
+of the software's behaviour. If the behaviour contradicts a line, the fix is to
+change the behaviour or drop the line, not to soften the wording. Do not sign,
+date, or approve on the user's behalf. Point out every assumption you made.
 
 ### 6. Name the path
 
 Recommend one path, then list the others briefly. In order of effort:
 
 1. **Keep the shared version non-device.** Remove or hold back the device
-   features, keep the wording neutral, keep the two records current. This is the
-   right answer for most builders.
-2. **Keep device features personal.** Use them yourself; do not hand them to others.
-3. **Partner with a health institution.** In the EU and Switzerland a hospital
-   or clinic can make and use device software in-house under MDR Art. 5(5)
-   (Swiss MedDO Art. 9 and 18), for its own patients, with its own QMS and
-   documentation. The builder supplies software; the institution is the
-   manufacturer. Not available to individuals, start-ups, or patient groups.
+   features and keep the wording neutral. Recommend this only if the product
+   stays useful without them.
+2. **Keep device features for personal use.** Use them for your own health only.
+   Not on patients, clients, or other people.
+3. **Build it inside a health institution.** A hospital or clinic can
+   manufacture and use device software in-house without CE marking under MDR
+   Art. 5(5), for its own patients, on a non-industrial scale. Conditions
+   include: no transfer to another legal entity, an appropriate QMS, a
+   justification that no equivalent CE-marked device meets the patient group's
+   needs, compliance with the general safety and performance requirements
+   (Annex I), documentation, a public declaration, and review of experience in
+   use. The institution is the manufacturer and stays responsible. Outside
+   builders can contribute work, but a finished product handed to the clinic
+   does not become in-house by being handed over (MDCG 2023-1). Selling or
+   giving the tool to a second institution ends the exemption. Switzerland has
+   the same route under MedDO Art. 9, with notification to Swissmedic under
+   Art. 18. Individuals, start-ups, and patient groups cannot use this route
+   themselves.
 4. **Join an existing manufacturer** that already holds certification and can
    take the feature into its product.
-5. **Certify it yourself.** Under MDR Rule 11 most software that informs
-   diagnosis or treatment decisions is class IIa or higher and needs a notified
-   body; some software is class I and self-declared, but still needs a QMS,
-   technical documentation, post-market surveillance, and registration. Budget
-   months and real money.
+5. **Certify it yourself.** Under MDR Rule 11, software that provides
+   information used for diagnostic or therapeutic decisions, or that monitors
+   physiological processes, is class IIa or higher and needs a notified body.
+   If a wrong output could cause death or irreversible harm, it is class III.
+   Class I covers only the remaining software, such as the conception-support
+   app in MDCG 2019-11. Class I needs no notified body, but still needs a QMS
+   (Art. 10(9)), technical documentation, clinical evaluation, post-market
+   surveillance, a person responsible for regulatory compliance, and
+   registration. Under the IVDR, every class except non-sterile class A needs a
+   notified body. Budget months and real money.
 
 For paths 3 to 5, point to the DearAuditor QMS baseline adoption profiles:
 <https://github.com/AliakseiT/dearauditor-qms-baseline/blob/main/docs/adoption/profiles.md>
 ("In-house clinical software", "AI-based diagnostic"). For path 1 with AI
 features, the "Digital health app" and "App with AI" profiles list what a
-non-device product should still keep (privacy, security, AI management).
+non-device product should still keep: privacy, security, and AI management.
 
-### 7. If it is already shared
+### 7. Safety features
+
+Some device features protect people, and removing them blindly makes things
+worse. Suicide-risk detection, alarms on vital signs, and dosing for conditions
+where a wrong dose is dangerous can reach class IIb or III. A small team cannot
+certify them alone.
+
+Never tell the user to remove a crisis resource because the detector around it
+is a device feature. The non-device version keeps the safety net and drops the
+judgement: crisis lines and emergency information always visible to everyone,
+with no "you seem to be at risk" message.
+
+### 8. If it is already shared
 
 Do not tell the user to delete anything. Suggest, in this order:
 
 1. Turn the device features off in the shared build, or stop sharing that
-   build, until the user picks a path.
-2. Tell current users what changed and why, and that they should
-   follow their clinician's instructions rather than the old feature.
+   build, until the user picks a path. Keep safety resources on.
+2. Tell current users what changed and why, and that they should follow their
+   clinician's instructions rather than the old feature.
 3. Keep the old version, its prompts, and its outputs. They are the record of
    what was shared.
 4. If an output may have harmed anyone, advise getting regulatory advice now
-   and contacting the national authority (for example
-   Swissmedic, BfArM).
+   and contacting the national authority (for example Swissmedic, BfArM).
 
-### 8. When the user wants to keep a device feature
+### 9. When the user wants to keep a device feature
 
 Say so when no non-device version keeps the feature's value. An AI coach that
 adjusts a child's insulin dose has no non-device form, because the dose advice
@@ -167,41 +233,51 @@ is the point. Offer what does exist:
 - a non-device version that helps the user prepare for and follow their care
   team's plan (logs, charts, questions for the next visit), with the decisions
   left to the care team;
-- the device version built with or by a health institution or a manufacturer
-  (paths 3 to 5 in step 6), with the clinical evidence and monitoring that needs.
+- the device version built inside a health institution or by a manufacturer
+  (paths 3 to 5 in step 6), with the clinical evidence, quality system, and
+  post-market monitoring the target market requires.
 
-### 9. Re-check triggers
+### 10. Re-check triggers
 
 Tell the user to run this check again when they add a feature that interprets
-data, add an integration with a device or lab, change who receives the tool,
-enter a new country, or change the store or website text.
+data, add an integration with a device, lab, or pump, change who receives the
+tool or how, enter a new country, or change the store, website, or README text.
 
 ## Output format
 
 1. One line: screening aid, not regulatory advice.
-2. Two answers in one or two sentences: the feature answer (no device
-   features / device features / borderline) and the market answer (placed on
-   the market / own use / unsettled), each with the single fact that decides it.
+2. For each target country, the feature answer and the market answer, each with
+   the single fact that decides it or what is still unknown.
 3. The feature table.
-4. Wording hits with file:line.
+4. Wording and behaviour hits with file:line.
 5. Recommended path and the alternatives.
-6. Paths of the two records written, plus their open assumptions.
-7. Open questions that only a regulatory professional or the authority can settle.
+6. The two record drafts, or the paths of the files written, with their open
+   assumptions.
+7. What you could not inspect or verify (missing code, external services,
+   private prompts).
+8. Open questions that only a regulatory professional or the authority can
+   settle.
 
 Keep it plain. No legal Latin, no scare language, no promises that a product
 "is compliant".
 
 ## Limits to state
 
-- Whether sharing a free tool among private individuals, with no organisation
-  behind it, is a "commercial activity" under EU product law is not settled for
-  every case. Say so; do not guess either way.
-- Publishing source code is not the same as offering a running service. The MDR
-  has no open-source exemption, and there is no definitive guidance on code-only
-  publication. Flag it as open.
+- Whether a free tool shared inside a closed group of private individuals is a
+  "commercial activity" is not settled for every case. App stores, ads,
+  donations, sponsorship, a company, or an association behind the tool make it
+  much more likely to count (Blue Guide 2022, section 2.2). Say what applies;
+  do not guess beyond it.
+- Publishing source code differs from supplying a running tool. The MDR has no
+  open-source exemption and there is no definitive guidance on code-only
+  publication. A hosted demo, an app-store listing, a downloadable build, or a
+  container image for non-developers moves it toward supply. Name which of
+  these the project has.
 - Other laws apply whether or not it is a device: data protection (GDPR, Swiss
-  nFADP, HIPAA where relevant), the EU AI Act, consumer law. Mention them; do
-  not analyse them unless asked.
-- US rules (FDA software functions, clinical decision support, general wellness)
-  differ from the EU. If the user targets the US, say the EU answer does not
-  carry over and list the US tests from the reference file.
+  nFADP, HIPAA where relevant), the EU AI Act, consumer law, and for medicines,
+  prescribing and pharmacy rules. Mention them; do not analyse them unless asked.
+- US rules (FDA software functions, clinical decision support, general
+  wellness) and UK rules (UK MDR 2002, MHRA, UKCA marking) differ from the EU.
+  The feature analysis usually carries over. The legal answer and the route to
+  market do not. List the US tests from the reference file when the US is a
+  target.

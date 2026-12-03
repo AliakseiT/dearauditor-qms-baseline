@@ -17,9 +17,13 @@ mkdir -p .claude/skills
 cp -r path/to/dearauditor-qms-baseline/skills/medical-device-self-check .claude/skills/
 ```
 
-For all your projects, copy it to `~/.claude/skills/` instead. Other agents:
-copy the folder to the agent's skills directory, or point the agent at
-`SKILL.md`.
+For all your projects, copy it to `~/.claude/skills/` instead.
+
+Codex: copy the whole folder to `~/.codex/skills/medical-device-self-check/`,
+then start a new session.
+
+Other agents: copy the whole folder, not only `SKILL.md`. The skill reads the
+files in `references/` and `assets/` next to it.
 
 Then ask the agent, for example: "Is this app a medical device if I share it?"
 
