@@ -5,8 +5,8 @@ description: Check whether a health-related app, agent, or AI tool is likely a m
 
 # Medical device self-check
 
-This skill helps a builder answer one question early: **once shared, is this
-software a medical device?** It reads the project, sorts each feature, flags
+This skill helps a builder find out, before sharing, whether their software is
+a medical device. It reads the project, sorts each feature, flags
 wording that changes the answer, writes two short records into the repository,
 and names the realistic paths forward.
 
@@ -52,9 +52,9 @@ Read what the project already says about itself. Look at:
 - LLM system prompts, tool descriptions, and output templates;
 - data models and integrations (wearables, lab imports, EHR/FHIR, glucose meters).
 
-Note every place the project states or implies a purpose. Intended purpose is
-judged from labelling, instructions, promotional material, and how the software
-behaves, not from a disclaimer.
+Note every place the project states or implies a purpose. Authorities judge the
+intended purpose from labelling, instructions, promotional material, and how the
+software behaves. A disclaimer does not change it.
 
 ### 2. Ask only what the code cannot tell you
 
@@ -82,10 +82,10 @@ Verdicts: **not a device**, **device**, **borderline**. Use the patterns in
   recommends for a specific person, for a medical purpose, is a device function.
 - An LLM that writes person-specific health advice is a device function even
   when every answer is different and even when the prompt says "not medical advice".
-- MDR or IVDR: if the output is information about a person's condition derived
+- Decide between MDR and IVDR. If the output is information about a person's condition derived
   from specimen results (lab values, self-test strips, glucose meter readings),
   the IVDR is likely. If the output recommends treatment (a dose, a therapy
-  change), the MDR applies even when it uses those readings: MDCG 2019-11 lists
+  change), the MDR applies even when it uses those readings. MDCG 2019-11 lists
   insulin dose recommendations as MDR software, usually class IIb under Rule 11.
   When a feature does both, say both may apply and that MDCG 2019-11 section 3
   decides.
@@ -149,20 +149,20 @@ non-device product should still keep (privacy, security, AI management).
 Do not tell the user to delete anything. Suggest, in this order:
 
 1. Turn the device features off in the shared build, or stop sharing that
-   build, until a path is chosen.
-2. Tell current users plainly what changed and why, and that they should
+   build, until the user picks a path.
+2. Tell current users what changed and why, and that they should
    follow their clinician's instructions rather than the old feature.
-3. Keep the old version, its prompts, and its outputs: they are the record of
+3. Keep the old version, its prompts, and its outputs. They are the record of
    what was shared.
-4. If anyone may have been harmed by an output, advise getting regulatory
-   advice promptly and contacting the national authority (for example
+4. If an output may have harmed anyone, advise getting regulatory advice now
+   and contacting the national authority (for example
    Swissmedic, BfArM).
 
 ### 8. When the user wants to keep a device feature
 
-Say honestly when no non-device version keeps the feature's value. For
-example, an AI coach that adjusts a child's insulin dose has no non-device
-form: the dose advice is the point. Offer what does exist:
+Say so when no non-device version keeps the feature's value. An AI coach that
+adjusts a child's insulin dose has no non-device form, because the dose advice
+is the point. Offer what does exist:
 
 - a non-device version that helps the user prepare for and follow their care
   team's plan (logs, charts, questions for the next visit), with the decisions
@@ -191,7 +191,7 @@ enter a new country, or change the store or website text.
 Keep it plain. No legal Latin, no scare language, no promises that a product
 "is compliant".
 
-## Limits to state honestly
+## Limits to state
 
 - Whether sharing a free tool among private individuals, with no organisation
   behind it, is a "commercial activity" under EU product law is not settled for
