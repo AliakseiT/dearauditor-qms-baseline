@@ -173,9 +173,11 @@ Recommend one path, then list the others briefly. In order of effort:
    justification that no equivalent CE-marked device meets the patient group's
    needs, compliance with the general safety and performance requirements
    (Annex I), documentation, a public declaration, and review of experience in
-   use. The institution is the manufacturer and stays responsible. Outside
-   builders can contribute work, but a finished product handed to the clinic
-   does not become in-house by being handed over (MDCG 2023-1). Selling or
+   use. The institution is the manufacturer and stays responsible. It can
+   qualify outside software as a supplied component, but it must do the
+   manufacturing itself: adapt the software to its setting, validate it, and
+   document it. Handing a finished tool to a clinic does not by itself make it
+   an in-house device. See MDCG 2023-1 for the conditions. Selling or
    giving the tool to a second institution ends the exemption. Switzerland has
    the same route under MedDO Art. 9, with notification to Swissmedic under
    Art. 18. Individuals, start-ups, and patient groups cannot use this route

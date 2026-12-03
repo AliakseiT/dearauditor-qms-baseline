@@ -44,7 +44,9 @@ detail; guidance documents are revised.
   experience review and corrective action. Devices must also meet the general
   safety and performance requirements of Annex I, and the exemption does not
   cover manufacturing on an industrial scale. Only health institutions qualify,
-  and the institution is the manufacturer. MDCG 2023-1 explains the conditions.
+  and the institution is the manufacturer. It may build on supplied software
+  but must carry out and document the manufacturing itself. MDCG 2023-1
+  explains the conditions.
 - **Art. 15(2), person responsible for regulatory compliance.** Micro and small
   enterprises need not employ one but must have one permanently and continuously
   at their disposal.
