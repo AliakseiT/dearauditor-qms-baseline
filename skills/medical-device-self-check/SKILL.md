@@ -48,15 +48,27 @@ Keep two answers apart, and give them for each target country:
     tools the institution's own staff use within it, not apps that patients use
     at home (MDCG 2023-1 section 3.2.3);
   - *personal use only*, strictly for the builder's own health;
-  - *unsettled*: free sharing by a private person with no business context, and
-    publication of source code only. Name the facts that point each way:
-    regularity of supply, the product's characteristics and risk, the supplier's
-    intentions, and any company, association, ads, donations, sponsorship, or
-    app-store listing.
-  - *unknown*: the facts from step 2 are missing. List which ones.
+  - *unsettled*: the facts are known, but they point both ways on whether the
+    supply is a commercial activity. When a company or organisation sells it,
+    or runs ads or paid tiers in it, use *placed on the market* instead. This covers free sharing by a private
+    person, free open-source projects run by volunteers, a foundation, a
+    non-profit, or a company, and publication of source code only. Name the
+    facts that point each way: regularity of supply, the product's
+    characteristics and risk, the supplier's intentions, and any company,
+    association, ads, donations, sponsorship, paid sibling product, release
+    builds, container images, or app-store listing. Say which way they lean.
+  - *unknown*: facts from step 2 are missing. List which ones.
 
-  If it is placed on the market, whoever does that under their own name is the
-  manufacturer (MDR Art. 2(30)).
+  If it is placed on the market, the manufacturer is whoever markets it under
+  their own name or trademark (MDR Art. 2(30)). For open-source projects, keep
+  three roles apart:
+  - the project that publishes releases, builds, or app-store listings under its
+    name;
+  - a person who runs their own copy for themselves or their family; nothing
+    in the MDR clearly makes that supply, so say it is open;
+  - someone who publishes a fork or a hosted service under their own name, or
+    changes the intended purpose. Under MDR Art. 16(1) they take on the
+    manufacturer's obligations.
 
 "Device feature, market status unsettled" is a legitimate answer. Do not
 collapse it into yes or no.
@@ -76,14 +88,20 @@ the output, and skip the file:line evidence. Otherwise look at:
 - data models and integrations (wearables, CGMs, lab imports, EHR/FHIR, meters,
   pumps).
 
-Authorities judge the intended purpose from labelling, instructions,
-promotional material, and how the software behaves. A disclaimer does not
-change it. When the description and the behaviour disagree, the behaviour wins.
-Say so in the record.
+The intended purpose is what the maker says the software is for, on the label,
+in the instructions, and in promotional material and statements (MDR Art.
+2(12)). Read all of these, including UI text and README roadmap items: a
+planned feature listed in the README is a statement of intent. A "not medical
+advice" line does not cancel what the same product says and does elsewhere.
+When the description and the behaviour disagree, say so in the record and
+judge by what the product presents to its users. When the product never states
+a purpose, judge by what its outputs invite the user to do.
 
 ### 2. Ask only what the code cannot tell you
 
-Ask at most these, in one message, and skip any the repository already answers:
+Ask at most these, in one message, and skip any the repository already answers.
+If you cannot ask, or the user does not know, write "not known", carry on, and
+leave the matching fields in the records as "not known":
 
 1. Who will use it, and about whom (self, family member, patients, clients)?
 2. Who gets it: only you, a closed group, the public, a clinic? Through a link,
@@ -101,9 +119,11 @@ Build a table with one row per feature or agent tool:
 | Feature | Output | About a specific person? | Medical purpose? | EU verdict | Likely EU class | Other markets | Why, and the fact that would change it |
 |---|---|---|---|---|---|---|---|
 
-Fill "Likely EU class" only for device features, from Rule 11 (or Rule 15, or
-the IVDR rules), and write "open" when the consequence of a wrong output is
-unclear. Step 6 depends on it.
+Fill "Likely EU class" for device and borderline features, from Rule 11 (or
+Rule 15, or the IVDR rules), and write "open" when the consequence of a wrong
+output is unclear. For a borderline feature, give the class it would have if it
+is a device. When a function may fall under the IVDR, give both the MDR and the
+IVDR class. Step 6 depends on it.
 
 Verdicts: **not a device**, **device**, **borderline**. Start from the patterns
 in [references/feature-patterns.md](references/feature-patterns.md). Rules of
@@ -120,6 +140,10 @@ thumb:
 - A schedule, threshold, or default that the builder ships is the builder's
   advice, even when the user can switch it off. Reminders at times the user or
   their clinician entered are not.
+- An alert when the person's own readings cross a threshold the user or their
+  clinician set is borderline. The software still watches a physiological
+  signal for a person, but the limit is not the builder's. If the builder ships
+  default thresholds, predicts, or alerts others, it is a device function.
 - Re-displaying a result that another device already computed (a watch's own
   rhythm alert, a meter's own flag), unchanged, is display, not the app's own
   device function, even when a carer sees it. It becomes the app's own function
@@ -134,6 +158,11 @@ thumb:
   2019-11 section 3 decides. Do not pick one with false confidence.
 - When the user is a lay person, mark it. Lay use raises the usability and
   labelling bar. It does not lower the qualification.
+- Cycle and fertility apps: a status such as "infertile", "low chance", or
+  "safe" invites the user to have unprotected sex, so treat it as contraception
+  (Rule 15, class IIb) unless the product clearly limits itself to trying to
+  conceive and shows no such status. Saying "fertility awareness" instead of
+  "contraception" does not change this.
 - When unsure, say **borderline** and state which fact would decide it.
 
 The EU examples do not carry over to the US or UK automatically. Fill "Other
@@ -145,7 +174,8 @@ Search user-facing text for claims that create a medical purpose. Trigger
 words: diagnose, detect, screen, predict, risk of, monitor (a condition), treat,
 therapy, dose, dosage, manage (a disease), prevent, symptom checker, triage,
 clinically proven, doctor-approved, replaces your doctor, "tells you if", ask a
-doctor, second opinion, fertile, ovulation, safe days, contraception.
+doctor, second opinion, fertile, infertile, ovulation, safe days,
+contraception. Check roadmap and "coming soon" lists too.
 
 Also flag framing that tries to escape the rules: "for education only",
 "research prototype", "wellness", "coach", "readiness", "insights", "not a
@@ -154,14 +184,18 @@ person-specific medical advice.
 
 Quote each hit with file and line. Propose neutral rewording only where the
 feature itself is non-device. Rewording does not rescue a feature that still
-behaves as a device. If you rewrite strings yourself, do not use the rewritten
+behaves as a device. For a feature that exists only on a roadmap, removing it
+is enough; rewording counts only if the planned feature itself changes to a
+non-device one. If you rewrite strings yourself, do not use the rewritten
 text as evidence on a re-run. Re-check the behaviour.
 
 ### 5. Draft the records
 
 Check whether `regulatory/intended-purpose.md` or
-`regulatory/device-determination.md` already exists. Never overwrite either
-without asking.
+`regulatory/device-determination.md` already exists. If it does, read it as the
+builder's earlier assessment, compare it with what the code does now, and never
+overwrite it without asking. If you cannot ask, show the drafts in your answer
+and write no files.
 
 If the user only asked a question, show the two drafts in your answer and ask
 before adding files. If they agree, or asked for records, write:
@@ -183,7 +217,9 @@ Recommend one path, then list the others briefly. In order of effort:
 1. **Keep the shared version non-device.** Remove or hold back the device
    features and keep the wording neutral. Recommend this only if the product
    stays useful without them. If there are no device features, the advice is
-   to keep it that way and re-check on the triggers in step 10.
+   to keep it that way and re-check on the triggers in step 10. If there are
+   only borderline features, keep each one on the non-device side of the fact
+   that decides it in the table, and say what that means in practice.
 2. **Keep device features for personal use.** Use them for your own health only.
    Not on patients, clients, or other people.
 3. **Build it inside a health institution.** Only for tools that the
@@ -212,17 +248,29 @@ Recommend one path, then list the others briefly. In order of effort:
    primary purpose of which is the care or treatment of patients or the
    promotion of public health" (MDR Art. 2(36)). Builders, start-ups, and
    patient groups cannot use this path for their own products. Whether a
-   one-person practice qualifies is for the national authority to say. The baseline's "In-house clinical software" profile
-   and its in-house justification record template are where an institution
-   records its own basis; the baseline does not assert the exemption for it.
+   one-person practice qualifies is for the national authority to say. The
+   baseline's "In-house clinical software" profile and its in-house
+   justification record template are where an institution records its own
+   basis; the baseline does not assert the exemption for it.
 4. **Use or join an existing manufacturer.** Use a CE-marked product that
    already does the job, or bring the feature to a manufacturer that holds
    certification and can take it into its product.
-5. **Certify it yourself.** Under MDR Rule 11, software that provides
-   information used for diagnostic or therapeutic decisions, or that monitors
-   physiological processes, is class IIa or higher and needs a notified body.
-   If a wrong output could cause death or irreversible harm, it is class III.
-   Software for contraception is class IIb under Rule 15.
+5. **Certify it yourself.** MDR Rule 11 has two branches:
+   - Software that provides information used to take diagnostic or therapeutic
+     decisions is class IIa; class IIb if a decision could cause a serious
+     deterioration of health or surgery; class III if it could cause death or
+     an irreversible deterioration.
+   - Software that monitors physiological processes is class IIa; class IIb
+     when it monitors vital parameters whose changes could mean immediate
+     danger.
+
+   An alarm on a reading is usually monitoring (IIa or IIb). When an output
+   also tells the person which treatment decision to take, the decision branch
+   applies too, and the stricter class wins. MDCG 2019-11 places insulin dose
+   advice at IIb although a wrong dose can kill, so give the range rather than
+   one class; the manufacturer classifies and the notified body checks it.
+   Class IIa and higher need a notified body. Software for
+   contraception is class IIb under Rule 15.
    Class I covers only the remaining software, such as the conception-support
    app in MDCG 2019-11. Class I needs no notified body, but still needs a QMS
    (Art. 10(9)), technical documentation, clinical evaluation, post-market
@@ -248,12 +296,20 @@ is a device feature. The non-device version keeps the safety net and drops the
 judgement: crisis lines and emergency information always visible to everyone,
 with no "you seem to be at risk" message.
 
+When people already rely on a device feature for their safety, such as a
+low-glucose alarm used at night, switching it off overnight can hurt them, and
+leaving it as it is does not resolve the legal question. Say both. Recommend
+that current users first set up an alarm from a certified product (often the
+sensor maker's own app does this), then change the shared build, and get
+regulatory advice for the order and timing. Do not recommend one alone.
+
 ### 8. If it is already shared
 
 Do not tell the user to delete anything. Suggest, in this order:
 
 1. Turn the device features off in the shared build, or stop sharing that
-   build, until the user picks a path. For a tool used inside a clinic or
+   build, until the user picks a path. For safety features people rely on,
+   follow the order in step 7 instead. For a tool used inside a clinic or
    practice, stop using the device feature on patients until then. Keep safety
    resources on.
 2. Tell current users what changed and why, and that they should follow their
@@ -324,9 +380,3 @@ Keep it plain. No legal Latin, no scare language, no promises that a product
   The feature analysis usually carries over. The legal answer and the route to
   market do not. List the US tests from the reference file when the US is a
   target.
-
-## Changing this skill
-
-Run the scenarios in [tests/cases.md](tests/cases.md) after any change and
-compare the results with the expected answers there. Record which passages of
-a source you checked in [references/sources.md](references/sources.md).

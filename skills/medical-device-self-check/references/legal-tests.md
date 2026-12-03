@@ -1,9 +1,11 @@
 # Legal tests behind the control question
 
 Primary texts paraphrased below. Quote the source, not this file, when the user
-needs a citation. [sources.md](sources.md) lists the texts and which passages
-were checked against them. Check the current consolidated text before relying
-on a detail; guidance documents are revised.
+needs a citation. The list of texts, and which passages were checked against
+them, is in the baseline repository:
+<https://github.com/AliakseiT/dearauditor-qms-baseline/blob/main/skills/maintenance/medical-device-self-check/sources.md>.
+Check the current consolidated text before relying on a detail; guidance
+documents are revised.
 
 ## EU: Regulation (EU) 2017/745 (MDR)
 
@@ -31,6 +33,14 @@ on a detail; guidance documents are revised.
 - **Art. 2(30), manufacturer.** Whoever manufactures or fully refurbishes a
   device, or has it designed or manufactured, and markets it under their name or
   trademark.
+- **Art. 16(1), others who take on manufacturer obligations.** A distributor,
+  importer, or other person takes on the manufacturer's obligations if they
+  make a device available under their own name or trademark, change the
+  intended purpose of a device already on the market or in service, or modify
+  it in a way that may affect compliance. For open source this covers a fork or
+  hosted service published under a new name. The MDR does not say whether a
+  person running their own copy for their family supplies anything; treat it
+  as open.
 - **Art. 6, distance sales.** A device offered through an online service to
   people in the Union must comply, also when the provider is outside the EU.
   Software that is not placed on the market but is used in a commercial
