@@ -1,19 +1,28 @@
 name: 1.2 Required Reviewer Approval Gate
 run-name: 1.2 Reviewer Approval Gate
 
-# Runs on `pull_request_target` so the workflow definition is read from
-# the base branch (trusted), not the PR branch. Once the `main` ruleset
-# requires the `qms_approval_gate` commit status this workflow
-# publishes, a PR author with `pull_request:` could modify this
-# workflow in their PR to publish `success` unconditionally and bypass
-# the reviewer-approval gate. `pull_request_target` keeps the workflow
-# definition under the maintainers' control. The only repository content
-# this gate loads is the shared signer-role matcher at
-# `.github/scripts/role-coverage.js`, checked out from the trusted base
-# ref (`persist-credentials: false`); all PR state is read via the API.
-# Mirrors the commit-status gate shipped in adalyon-qms PR #25.
+# Runs on `pull_request`, like gates 1.1, 1.3, and 1.5. GitHub blocks
+# `pull_request_target` by default in public repositories from
+# 2026-12-02 and recommends `pull_request` for workflows that need no
+# secrets. This gate needs none: it reads PR state through the API and
+# only writes a commit status.
+#
+# Trust model: on `pull_request` and `pull_request_review`, GitHub runs
+# the PR's own copy of this file, so a PR that edits it can change the
+# status it publishes for that PR. That edit shows in the PR diff,
+# CODEOWNERS routes `.github/` changes to the Technical QMS Maintainer,
+# and the post-merge signature flow (2.1, 2.4, 2.6) remains the quality
+# evidence. Before making `qms_approval_gate` a required check in a
+# repository with several writers, protect `.github/` with a ruleset
+# rather than with required reviews, which would block author-merge
+# approval in single-maintainer repositories.
+#
+# The shared signer-role matcher `.github/scripts/role-coverage.js` is
+# checked out from the base commit (`persist-credentials: false`). PRs
+# from forks get a read-only token, cannot publish the status, and fail
+# closed. Mirrors the commit-status gate shipped in adalyon-qms PR #25.
 on:
-  pull_request_target:
+  pull_request:
     types: [opened, edited, reopened, ready_for_review, synchronize]
   pull_request_review:
     types: [submitted, edited, dismissed]
