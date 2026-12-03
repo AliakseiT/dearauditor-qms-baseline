@@ -1,7 +1,7 @@
 # Sources
 
-Texts behind [legal-tests.md](legal-tests.md) and
-[feature-patterns.md](feature-patterns.md), and the expected answers in [../tests/cases.md](../tests/cases.md). "Checked" lists the passages
+Texts behind [legal-tests.md](../../medical-device-self-check/references/legal-tests.md) and
+[feature-patterns.md](../../medical-device-self-check/references/feature-patterns.md), and the expected answers in [cases.md](cases.md). "Checked" lists the passages
 compared word by word with the text on 3 December 2026. Anything not listed
 there is paraphrase and should be checked before quoting.
 
@@ -17,7 +17,7 @@ there is paraphrase and should be checked before quoting.
 
 | Text | Source | Checked |
 |---|---|---|
-| Regulation (EU) 2017/745 (MDR), OJ L 117, 5.5.2017 | [Publications Office](http://publications.europa.eu/resource/cellar/83bdc18f-315d-11e7-9412-01aa75ed71a1.0006.01/DOC_1) | Art. 1(6)(a); Art. 2(1), including "devices for the control or support of conception"; Art. 2(12), (27), (28), (29), (36); Art. 5(5) (a) to (h) and the industrial-scale sentence; Art. 6(1) and (2); Art. 10(9); Art. 15(2); Annex VIII Rule 11 |
+| Regulation (EU) 2017/745 (MDR), OJ L 117, 5.5.2017 | [Publications Office](http://publications.europa.eu/resource/cellar/83bdc18f-315d-11e7-9412-01aa75ed71a1.0006.01/DOC_1) | Art. 1(6)(a); Art. 2(1), including "devices for the control or support of conception"; Art. 2(12), (27), (28), (29), (30), (36); Art. 5(5) (a) to (h) and the industrial-scale sentence; Art. 6(1) and (2); Art. 10(9); Art. 15(2); Art. 16(1) (checked 4 December 2026); Annex VIII Rule 11, both branches |
 | Regulation (EU) 2017/746 (IVDR), OJ L 117, 5.5.2017 | [Publications Office](http://publications.europa.eu/resource/cellar/a536c970-315d-11e7-9412-01aa75ed71a1.0006.01/DOC_1) | Art. 2(2), including "to define or monitor therapeutic measures"; Art. 5(5)(c) (EN ISO 15189); Annex VIII Rule 4(a) |
 | Swiss MedDO, SR 812.213, consolidated 1 July 2026 | Fedlex, SR 812.213, German text | Art. 9; Art. 18; Art. 51 |
 | US FD&C Act §520(o)(1), 21 U.S.C. 360j(o)(1) | [LII](https://www.law.cornell.edu/uscode/text/21/360j) | (A) to (E), including the "unless ... interpret or analyze" limit in (D) and the image and signal limit in (E) |

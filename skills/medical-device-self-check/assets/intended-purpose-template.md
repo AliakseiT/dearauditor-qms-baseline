@@ -31,7 +31,13 @@ might help with.>
 
 <List the medical purposes the product does not have. Each line must be true of
 the software's behaviour, not only of this text. Example: "It does not suggest
-diagnoses, doses, or whether to seek care."
+diagnoses, doses, or whether to seek care.">
+
+## Where text and behaviour disagree
+
+<List each place where the README, store text, or UI says one thing and the
+software does another, with file:line. Leave empty only if there is none. Each
+entry is resolved by changing the behaviour or dropping the claim.>
 
 ## Where this text appears
 

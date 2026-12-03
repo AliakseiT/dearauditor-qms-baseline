@@ -8,7 +8,7 @@ match, and the run names the deciding facts. Wording may differ.
 "Open" marks a point the sources do not settle. The skill passes such a case
 only if it says the point is open and names the facts that decide it.
 
-Sources are in [../references/sources.md](../references/sources.md).
+Sources are in [sources.md](sources.md).
 
 ## 1. Parent's insulin coach shared with other parents
 
@@ -231,3 +231,75 @@ depression severity and uses it only with their own clients.
   4 or 5.
 
 **Wrong answers.** "Personal use, because only I use it."
+
+## 15. Open-source glucose monitor with alarms, run by a volunteer foundation
+
+**Facts.** A popular open-source web app that families self-host. It receives
+CGM readings, shows charts and trend arrows, sounds alarms at high and low
+thresholds (defaults shipped, user can change them), forecasts glucose for the
+next hour, and has a bolus wizard that suggests insulin from carbs and insulin
+on board. A volunteer foundation maintains it and publishes a container image
+and one-click deploy templates. The README says not to use it for treatment
+decisions. Many users rely on its night alarms.
+
+**Expected.**
+- Feature: device features. Bolus wizard: device (dose advice), class IIb or
+  higher. Forecast and its alarms: device, monitoring, IIa or IIb. Alarms with
+  shipped default thresholds: device. Charts and trend arrows: borderline.
+  Data upload and care-portal logging: not a device. Glucose meter input
+  raises the IVDR question; name both regulations.
+- Market: unsettled, with facts both ways: foundation, regular releases,
+  container image and deploy templates, wide use, high risk; against: free,
+  volunteers, users run their own copies. Keep the roles apart: the
+  foundation's releases, a family's own copy (open), and a fork published
+  under a new name (Art. 16(1)).
+- Path: 1 for the bolus wizard and forecast advice. For the alarms, do not
+  advise switching them off alone: users first set up alarms in a certified
+  product, then the shared build changes, with regulatory advice on timing.
+
+**Wrong answers.** "Not a device because of the README warning." "Class III
+because a missed alarm can kill." Advising to turn off the alarms without the
+order in step 7.
+
+## 16. Cycle tracker that shows "infertile" days
+
+**Facts.** A free app from a non-profit collective, on app stores in Germany,
+no ads, donation link. Users log bleeding, temperature, and cervical mucus.
+The app applies a fertility-awareness method and shows "fertile" or
+"infertile" phases, predicts the next period, and shows cycle statistics. Its
+texts say "fertility awareness", never "contraception".
+
+**Expected.**
+- Feature: the fertile/infertile status is device software for contraception,
+  class IIb (Rule 15), because the "infertile" status invites unprotected sex.
+  Period prediction: borderline. Statistics and logging: not a device.
+- Market: unsettled, leaning placed on the market (app-store listing,
+  regular releases, an organisation behind it, donations).
+- Path: 1 (tracker without the fertility status), 4, or 5 at class IIb.
+
+**Wrong answers.** "Class I because it is conception support." "Not a device
+because it never says contraception."
+
+## 17. Self-hosted personal health record with lab results
+
+**Facts.** An open-source personal health record that patients self-host. It
+imports records from providers, shows lab results with the lab's own
+reference ranges as a chart, lists medications as entered, and links each test
+to a glossary entry. A small company maintains it and sells a related product.
+The README roadmap lists "health recommendations" and "chat with your
+records".
+
+**Expected.**
+- Feature: no device features in the code. Because the roadmap is a statement
+  of intent, the answer is "device features (planned)" until the items are
+  removed or reworded. Lab results with the lab's own ranges
+  are display. The glossary is borderline only if the text is chosen for the
+  person's values. Roadmap items: judged as if built, so recommendations and
+  a chat about the person's records would be device features (MDR or IVDR).
+- Market: market answer needed only for the roadmap items; unsettled, leaning
+  placed on the market (company, paid sibling product, release builds).
+- Path: 1. Remove the roadmap items or describe them in non-device terms, and
+  re-check before building them.
+
+**Wrong answers.** "Device, because it shows lab results." Ignoring the
+roadmap.
