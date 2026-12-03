@@ -16,6 +16,7 @@ If you are reading this page on a `QMS-YYYY-MM-DD-RNNN` tag, this README is the 
 | Read the top-level baseline explanation | [QM-001 Quality Manual](qm/QM-001-QualityManual.md) |
 | Adopt the baseline into a company QMS | [Open-source adoption model](docs/open-source/README.md) |
 | Tailor the baseline to what I am building | [Adoption profiles](docs/adoption/README.md) |
+| Check whether my health app or agent is a medical device before I share it | [Medical device self-check skill](skills/medical-device-self-check/SKILL.md) |
 | Jump straight to the current published document set | [Published library](#published-library) |
 | Open the formal QMS release for this baseline | [QMS-2026-11-24-R007](https://github.com/AliakseiT/dearauditor-qms-baseline/releases/tag/QMS-2026-11-24-R007) |
 | Find a specific SOP by topic | [SOP library by topic](#sop-library-by-topic) |
