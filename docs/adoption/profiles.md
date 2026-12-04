@@ -294,14 +294,12 @@ is also a medical device; combine with **AI-based diagnostic** in that case.
 
 ## Community and non-profit manufacturer
 
-The baseline provides the medical-device controls. The community-governance
-layer is adopter-supplied (see *Adopter must provide* below).
+The baseline provides the medical-device controls. The governance layer for a
+volunteer organisation is adopter-supplied (see *Adopter must provide* below).
 
 - **For:** a non-profit organisation (association, foundation, charity) that is
-  the legal manufacturer of device software developed in an open community
-  project. The organisation releases a certified build under its own name from
-  a frozen version of the community code. The community code itself is not the
-  device.
+  the legal manufacturer of device software whose code comes from an open
+  community project.
 - **Not for:** community projects that keep their shared version non-device
   (use **Digital health app**); health institutions using their own software
   in-house (use **In-house clinical software**); companies, which need the same
@@ -309,29 +307,46 @@ layer is adopter-supplied (see *Adopter must provide* below).
 
 **How it works**
 
-1. The community develops the open-source code as before.
-2. The non-profit takes a frozen version into its design controls. Community
-   contributions are design input or supplier input (SOP-008, SOP-010), each
-   traceable to a person through a DCO or CLA.
-3. The non-profit verifies, validates, and releases the certified build under
-   its own name. Only that build is the device.
-4. Community builds and forks stay outside this QMS. Anyone who publishes a
-   fork under their own name, or changes its intended purpose, takes on the
-   manufacturer's obligations (MDR Art. 16(1)).
+1. The non-profit keeps its own controlled repository for the certified build.
+2. It brings the initial community code under IEC 62304, either as legacy
+   software (clause 4.4) or by retrospective verification, and lists
+   third-party libraries as SOUP (SOP-020, the
+   [SOUP list template](../../records/design/external_dependency_and_soup_list_template.md)).
+3. Later community changes enter only as design changes that trained staff
+   review, verify, and accept (SOP-008, SOP-009, SOP-011). Contributors are not
+   suppliers and stay outside the QMS; a DCO or CLA traces each change to a
+   person.
+4. The non-profit builds, signs, and releases the certified build under its own
+   name, with labelling and UDI that tell it apart from community builds.
+5. Community builds stay outside the QMS only if they carry no medical claims
+   and are not supplied as the device. Anyone who markets a build under their
+   own name, changes its intended purpose, or modifies a certified build in a
+   way that may affect compliance takes on manufacturer obligations (MDR
+   Art. 16(1)(a) to (c)).
 
-The EU Product Liability Directive (EU) 2024/2853 follows the same split. Free
-and open-source software supplied outside a commercial activity is excluded
-(Art. 2(2)), and a manufacturer that integrates such software into a product it
-supplies commercially is liable for its defects (recital 15).
+Product liability follows a similar split, but the regimes differ. Under the
+MDR, supply in a commercial activity makes a manufacturer whether it is paid
+or free. Directive (EU) 2024/2853 excludes free and open-source software
+developed or supplied outside a commercial activity (Art. 2(2)), and makes a
+manufacturer that integrates such software into a product it supplies
+commercially liable for its defects (recital 15).
 
 **Adds on top of core**
 
 - **SOPs:** SOP-007 (medical device file), SOP-008 (design & development,
-  community code as design input), SOP-012 (feedback & complaints, including
-  community issue trackers), SOP-013 (regulatory incident reporting), SOP-014
-  (post-market surveillance), SOP-015 (nonconforming product), SOP-018 (risk
-  management), SOP-019 (usability engineering), SOP-021 (information security),
-  SOP-023 (data protection & privacy), SOP-025 (clinical evaluation and PMCF).
+  community changes as design changes), SOP-012 (feedback & complaints, with a
+  private channel next to public trackers), SOP-013 (regulatory incident
+  reporting), SOP-014 (post-market surveillance), SOP-015 (nonconforming
+  product), SOP-018 (risk management), SOP-019 (usability engineering), SOP-021
+  (information security, including release signing and vulnerability
+  disclosure), SOP-023 (data protection & privacy), SOP-025 (clinical
+  evaluation and PMCF).
+- **Core SOPs that carry most of the community load:** SOP-003 (internal audit
+  independence), SOP-009 (change management), SOP-010 (supplier control, for
+  real suppliers only), SOP-011 (competence of volunteers), SOP-016 (metrics
+  such as role coverage and triage times), SOP-020 (release, SOUP, retirement).
+- **Work instructions:** WI-001 (V&V execution), WI-002 (configuration &
+  release execution).
 - **Gap analyses:** ISO 13485, MDR clinical evaluation, ISO 14971, IEC 62304,
   IEC 62366-1, IEC 82304-1, ISO/IEC 27001, GDPR, Swiss nFADP, the privacy gap
   index, and `regulatory_market_scope.yml`.
@@ -341,8 +356,9 @@ supplies commercially is liable for its defects (recital 15).
 
 **`qms_intent` standards:** ISO 13485:2016 (+A11:2021); ISO 14971:2019
 (+A11:2021); IEC 62304:2006 (+A1:2015); IEC 62366-1:2015 (+A1:2020);
-IEC 82304-1:2016; ISO/IEC 27001:2022 (incl. Amd 1:2024); GDPR / Swiss nFADP
-where in scope.
+IEC 82304-1:2016; ISO/IEC 27001:2022 (incl. Amd 1:2024); 21 CFR Part 820
+(QMSR) when the US is a target, without a baseline gap analysis; GDPR / Swiss
+nFADP where in scope.
 
 **Boundary.** Neither the EU MDR nor US law gives a non-profit manufacturer
 lighter obligations, and the baseline asserts no relief. Fee reductions exist
@@ -357,16 +373,43 @@ AI system is placed on the EU market and needs notified-body assessment.
 
 **Adopter must provide.**
 
-- The legal entity that is the manufacturer, control of its name and
-  trademark, and, for a manufacturer outside the EU, an EU authorised
-  representative (MDR Art. 11).
-- The intake rule for community code: which frozen version becomes the
-  certified build, how contributions are reviewed, and the contribution policy.
-- Licence compliance for open-source components in the certified build,
+- **Governance:** the legal entity that is the manufacturer; statutes or board
+  resolutions naming top management and the management representative, with
+  authority to stop a release or start a field safety corrective action
+  regardless of community consensus; control of the name, trademark, signing
+  keys, and app-store accounts.
+- **Intake rule for community code:** the controlled repository, the IEC 62304
+  route for the initial version, the SOUP list, how later changes are reviewed
+  and accepted, and the contribution policy.
+- **Release integrity:** builds on infrastructure the manufacturer controls,
+  pinned dependencies and an SBOM, signed releases, distinct labelling and UDI,
+  and coordinated vulnerability disclosure.
+- **Complaints:** a private channel next to public issue trackers, redaction of
+  health data, and triage that separates the certified build from community
+  builds and forks.
+- **People:** named, trained people in the regulatory-compliance and quality
+  roles, with deputies and a duty rota that meets the reporting deadlines (MDR
+  Art. 87; 21 CFR 803; GDPR Art. 33), and time committed in writing. Rotating
+  volunteers cannot hold them.
+- **Internal audit independence:** role separation, a cross-audit with a peer
+  organisation, or a contracted auditor.
+- **Conflicts of interest:** a policy and register for board members, quality
+  and regulatory roles, auditors, and clinical evaluators.
+- **Licences:** compliance for open-source components in the certified build,
   including copyleft obligations.
-- Named, trained people in the regulatory-compliance and quality roles, with
-  time committed in writing. Rotating volunteers cannot hold them.
-- A funding plan that covers fees, liability cover, post-market surveillance,
-  and vigilance for the device's whole life, reviewed in management review.
-- Intended use, classification, and the conformity route for each target
-  market.
+- **EU duties:** person responsible for regulatory compliance (Art. 15);
+  authorised representative for a manufacturer outside the EU (Art. 11);
+  EUDAMED actor and device registration (Art. 29, 31); UDI (Art. 27);
+  languages (Art. 10(11)); importer and distributor roles, including app
+  stores (Art. 13, 14); PMS plan and PSUR (Art. 84, 86); Swiss CH-REP where
+  Switzerland is in scope.
+- **US duties:** registration and listing (21 CFR 807); a US agent for a
+  manufacturer outside the US; medical device reporting (21 CFR 803);
+  corrections and removals (21 CFR 806); UDI (21 CFR 830); cybersecurity for
+  cyber devices (FD&C Act section 524B); a decision on whether each change
+  needs a new 510(k).
+- **Funding:** fees, clinical investigations where needed, liability cover,
+  post-market surveillance, vigilance, and an orderly retirement with record
+  retention if funding or volunteers run out, reviewed in management review.
+- **Product:** intended use, classification, and the conformity route for each
+  target market.
