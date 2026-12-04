@@ -289,3 +289,84 @@ is also a medical device; combine with **AI-based diagnostic** in that case.
   documentation.
 - Post-market monitoring and serious-incident procedures that meet the Art. 73
   deadlines.
+
+---
+
+## Community and non-profit manufacturer
+
+The baseline provides the medical-device controls. The community-governance
+layer is adopter-supplied (see *Adopter must provide* below).
+
+- **For:** a non-profit organisation (association, foundation, charity) that is
+  the legal manufacturer of device software developed in an open community
+  project. The organisation releases a certified build under its own name from
+  a frozen version of the community code. The community code itself is not the
+  device.
+- **Not for:** community projects that keep their shared version non-device
+  (use **Digital health app**); health institutions using their own software
+  in-house (use **In-house clinical software**); companies, which need the same
+  controls without this governance layer.
+
+**How it works**
+
+1. The community develops the open-source code as before.
+2. The non-profit takes a frozen version into its design controls. Community
+   contributions are design input or supplier input (SOP-008, SOP-010), each
+   traceable to a person through a DCO or CLA.
+3. The non-profit verifies, validates, and releases the certified build under
+   its own name. Only that build is the device.
+4. Community builds and forks stay outside this QMS. Anyone who publishes a
+   fork under their own name, or changes its intended purpose, takes on the
+   manufacturer's obligations (MDR Art. 16(1)).
+
+The EU Product Liability Directive (EU) 2024/2853 follows the same split. Free
+and open-source software supplied outside a commercial activity is excluded
+(Art. 2(2)), and a manufacturer that integrates such software into a product it
+supplies commercially is liable for its defects (recital 15).
+
+**Adds on top of core**
+
+- **SOPs:** SOP-007 (medical device file), SOP-008 (design & development,
+  community code as design input), SOP-012 (feedback & complaints, including
+  community issue trackers), SOP-013 (regulatory incident reporting), SOP-014
+  (post-market surveillance), SOP-015 (nonconforming product), SOP-018 (risk
+  management), SOP-019 (usability engineering), SOP-021 (information security),
+  SOP-023 (data protection & privacy), SOP-025 (clinical evaluation and PMCF).
+- **Gap analyses:** ISO 13485, MDR clinical evaluation, ISO 14971, IEC 62304,
+  IEC 62366-1, IEC 82304-1, ISO/IEC 27001, GDPR, Swiss nFADP, the privacy gap
+  index, and `regulatory_market_scope.yml`.
+- **Record families:** `records/mdf`, `records/clinical`, `records/design`,
+  `records/risk`, `records/usability`, `records/feedback`, `records/incidents`,
+  `records/pms`, `records/nonconformity`, `records/isms`, `records/privacy`.
+
+**`qms_intent` standards:** ISO 13485:2016 (+A11:2021); ISO 14971:2019
+(+A11:2021); IEC 62304:2006 (+A1:2015); IEC 62366-1:2015 (+A1:2020);
+IEC 82304-1:2016; ISO/IEC 27001:2022 (incl. Amd 1:2024); GDPR / Swiss nFADP
+where in scope.
+
+**Boundary.** Neither the EU MDR nor US law gives a non-profit manufacturer
+lighter obligations, and the baseline asserts no relief. Fee reductions exist
+only where the organisation qualifies as a small business or SME under the
+applicable rules. For the costs of adding the EU to an FDA-cleared product, see
+the [cost model](community-nonprofit-cost-model.md), which is dated and kept out
+of this profile because fees change every year.
+
+**Escalation.** → **AI-based diagnostic** (additionally) when the device
+software embeds AI/ML components. → **EU AI Act high-risk provider** when that
+AI system is placed on the EU market and needs notified-body assessment.
+
+**Adopter must provide.**
+
+- The legal entity that is the manufacturer, control of its name and
+  trademark, and, for a manufacturer outside the EU, an EU authorised
+  representative (MDR Art. 11).
+- The intake rule for community code: which frozen version becomes the
+  certified build, how contributions are reviewed, and the contribution policy.
+- Licence compliance for open-source components in the certified build,
+  including copyleft obligations.
+- Named, trained people in the regulatory-compliance and quality roles, with
+  time committed in writing. Rotating volunteers cannot hold them.
+- A funding plan that covers fees, liability cover, post-market surveillance,
+  and vigilance for the device's whole life, reviewed in management review.
+- Intended use, classification, and the conformity route for each target
+  market.

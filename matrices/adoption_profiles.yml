@@ -1,6 +1,6 @@
 version: 2
 owner_role: management_representative
-last_reviewed_on: "2026-06-14"
+last_reviewed_on: "2026-12-04"
 status: optional_adoption_aid
 
 disclaimer: >-
@@ -380,3 +380,103 @@ profiles:
         Electronic records / electronic signatures mapping to the applicable
         framework (e.g. 21 CFR Part 11, EU Annex 11) — NOT asserted by the baseline.
       - Sponsor / CRO / site interface obligations and trial-master-file linkage.
+
+  - id: community_nonprofit_manufacturer
+    name: "Community and non-profit manufacturer (open-source device software)"
+    baseline_coverage: partial
+    intended_for: >-
+      A non-profit organisation (association, foundation, charity) that acts as
+      the legal manufacturer of device software whose code is developed in an
+      open community project. The organisation releases a certified build under
+      its own name from a frozen version of the community code; the community
+      code itself is not the device. The baseline supplies the medical-device
+      QMS; the community-governance layer is adopter-supplied.
+    not_for:
+      - Community projects that keep the shared version non-device (see digital_health_app).
+      - Health institutions using their own software in-house (see in_house_clinical_software).
+      - Companies; use ai_diagnostic or the device controls directly. The controls are the same, only the governance layer differs.
+    adds_sops:
+      - SOP-007  # Medical device file control
+      - SOP-008  # Design and development control (community code as design input)
+      - SOP-012  # Feedback and complaint handling (community issue trackers)
+      - SOP-013  # Regulatory incident reporting
+      - SOP-014  # Post-market surveillance
+      - SOP-015  # Nonconforming product control
+      - SOP-018  # Risk management
+      - SOP-019  # Usability engineering
+      - SOP-021  # Information security management
+      - SOP-023  # Data protection and privacy management
+      - SOP-025  # Clinical evaluation and PMCF
+    gap_analyses:
+      - matrices/iso_13485_gap_analysis.yml
+      - matrices/mdr_clinical_evaluation_gap_analysis.yml
+      - matrices/iso_14971_gap_analysis.yml
+      - matrices/iec_62304_gap_analysis.yml
+      - matrices/iec_62366_1_gap_analysis.yml
+      - matrices/iec_82304_1_gap_analysis.yml
+      - matrices/iso_27001_gap_analysis.yml
+      - matrices/gdpr_gap_analysis.yml
+      - matrices/swiss_nfadp_gap_analysis.yml
+      - matrices/privacy_data_protection_gap_index.yml
+      - matrices/regulatory_market_scope.yml
+    record_families:
+      - records/mdf
+      - records/clinical
+      - records/design
+      - records/risk
+      - records/usability
+      - records/feedback
+      - records/incidents
+      - records/pms
+      - records/nonconformity
+      - records/isms
+      - records/privacy
+    qms_intent_standards:
+      - "ISO 13485:2016 (+A11:2021)"
+      - "ISO 14971:2019 (+A11:2021)"
+      - "IEC 62304:2006 (+A1:2015)"
+      - "IEC 62366-1:2015 (+A1:2020)"
+      - "IEC 82304-1:2016"
+      - "ISO/IEC 27001:2022 (incl. Amd 1:2024)"
+      - "GDPR / Swiss nFADP (where in scope)"
+    boundary: >-
+      Neither the EU MDR nor US law gives a non-profit manufacturer lighter
+      obligations, and the baseline asserts no relief. The certified build is
+      released only by the legal manufacturer from a frozen, reviewed version;
+      community builds and forks stay outside the device and outside this QMS.
+      Anyone who publishes a fork under their own name, or changes its intended
+      purpose, takes on manufacturer obligations themselves (MDR Art. 16(1)).
+      Cost figures are kept out of this profile; see
+      docs/adoption/community-nonprofit-cost-model.md.
+    escalation:
+      - to: ai_diagnostic
+        when: >-
+          The device software embeds AI/ML components; adopt the AI management
+          layer (SOP-022, ISO/IEC 42001) as well.
+      - to: eu_ai_act_high_risk
+        when: >-
+          The device software is an AI system placed on the EU market and needs
+          notified-body assessment under the MDR.
+    adopter_must_provide:
+      - >-
+        The legal entity that is the manufacturer, its name and trademark
+        control, and, for a manufacturer outside the EU, an EU authorised
+        representative (MDR Art. 11).
+      - >-
+        The intake rule for community code: which frozen version becomes the
+        certified build, how contributions are reviewed as design input or
+        supplier input, and the contribution policy (DCO or CLA) that keeps
+        every change traceable to a person.
+      - >-
+        Licence compliance for open-source components in the certified build,
+        including copyleft obligations.
+      - >-
+        Named, trained people in the regulatory-compliance and quality roles,
+        with time committed in writing. Rotating volunteers cannot hold them.
+      - >-
+        A funding plan that covers notified-body or regulator fees, liability
+        cover, post-market surveillance, and vigilance for the device's whole
+        life, reviewed in management review.
+      - >-
+        Product intended use, classification, and the conformity route for each
+        target market.
