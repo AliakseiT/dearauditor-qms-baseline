@@ -303,7 +303,8 @@ volunteer organisation is adopter-supplied (see *Adopter must provide* below).
 - **Not for:** community projects that keep their shared version non-device
   (use **Digital health app**); health institutions using their own software
   in-house (use **In-house clinical software**); companies, which need the same
-  controls without this governance layer.
+  device controls without this governance layer (and **AI-based diagnostic**
+  only if the device embeds AI).
 
 **How it works**
 
@@ -333,13 +334,11 @@ commercially liable for its defects (recital 15).
 
 **Adds on top of core**
 
-- **SOPs:** SOP-007 (medical device file), SOP-008 (design & development,
-  community changes as design changes), SOP-012 (feedback & complaints, with a
-  private channel next to public trackers), SOP-013 (regulatory incident
+- **SOPs:** SOP-007 (medical device file), SOP-008 (design & development),
+  SOP-012 (feedback & complaints), SOP-013 (regulatory incident
   reporting), SOP-014 (post-market surveillance), SOP-015 (nonconforming
   product), SOP-018 (risk management), SOP-019 (usability engineering), SOP-021
-  (information security, including release signing and vulnerability
-  disclosure), SOP-023 (data protection & privacy), SOP-025 (clinical
+  (information security), SOP-023 (data protection & privacy), SOP-025 (clinical
   evaluation and PMCF).
 - **Core SOPs that carry most of the community load:** SOP-003 (internal audit
   independence), SOP-009 (change management), SOP-010 (supplier control, for
@@ -361,15 +360,21 @@ IEC 82304-1:2016; ISO/IEC 27001:2022 (incl. Amd 1:2024); 21 CFR Part 820
 nFADP where in scope.
 
 **Boundary.** Neither the EU MDR nor US law gives a non-profit manufacturer
-lighter obligations, and the baseline asserts no relief. Fee reductions exist
-only where the organisation qualifies as a small business or SME under the
-applicable rules. For the costs of adding the EU to an FDA-cleared product, see
+lighter obligations because it is a non-profit, and the baseline asserts no
+such relief. Size-based relief applies on the usual conditions: MDR Art. 15(2)
+for micro and small enterprises, and FDA small-business fees. The current MDR
+has no statutory notified-body fee reduction; some notified bodies offer SME
+discounts, and the Commission's revision proposal would make them mandatory.
+The baseline SOPs have no community-specific steps yet; the adopter adds them
+to SOP-008 (change intake), SOP-012 (public trackers and the private channel),
+and SOP-021 (release signing, SBOM, vulnerability disclosure). For the costs of adding the EU to an FDA-cleared product, see
 the [cost model](community-nonprofit-cost-model.md), which is dated and kept out
 of this profile because fees change every year.
 
 **Escalation.** → **AI-based diagnostic** (additionally) when the device
 software embeds AI/ML components. → **EU AI Act high-risk provider** when that
-AI system is placed on the EU market and needs notified-body assessment.
+AI system is high-risk under Regulation (EU) 2024/1689 Art. 6(1) and is placed
+on the EU market.
 
 **Adopter must provide.**
 
@@ -377,13 +382,17 @@ AI system is placed on the EU market and needs notified-body assessment.
   resolutions naming top management and the management representative, with
   authority to stop a release or start a field safety corrective action
   regardless of community consensus; control of the name, trademark, signing
-  keys, and app-store accounts.
+  keys, domains, repository administration, and app-store accounts, with
+  escrow or deputies so no single person holds them; a site where unannounced
+  audits can take place.
 - **Intake rule for community code:** the controlled repository, the IEC 62304
   route for the initial version, the SOUP list, how later changes are reviewed
-  and accepted, and the contribution policy.
+  and accepted, and a contribution policy. A DCO certifies provenance only; a
+  CLA or an explicit licence grant may also be needed.
 - **Release integrity:** builds on infrastructure the manufacturer controls,
   pinned dependencies and an SBOM, signed releases, distinct labelling and UDI,
-  and coordinated vulnerability disclosure.
+  and coordinated vulnerability disclosure. Security patches are device
+  changes; plan to assess them quickly instead of keeping a long freeze.
 - **Complaints:** a private channel next to public issue trackers, redaction of
   health data, and triage that separates the certified build from community
   builds and forks.

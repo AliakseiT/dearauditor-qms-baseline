@@ -67,7 +67,7 @@ below are cash only. Each item is marked:
 | Technical documentation, clinical evaluation report, PMCF plan, summary of safety and clinical performance, annual safety update report | Community | Writing only; the notified body's review of them is paid. |
 | Complaint handling, vigilance, post-market surveillance | Community | Needs a duty rota that meets the reporting deadlines (MDR Art. 87). |
 | Translations of instructions and user interface | Paid or community | Volunteer translations need a review step inside the QMS. |
-| Person responsible for regulatory compliance (MDR Art. 15) | Paid or community | Must have the qualifications in Art. 15(1); a volunteer can hold the role only with a written commitment. |
+| Person responsible for regulatory compliance (MDR Art. 15) | Paid or community | Must have the qualifications in Art. 15(1). Micro and small enterprises may use an external person permanently and continuously at their disposal (Art. 15(2)). A volunteer needs a firm, documented commitment to be available. |
 | Summative usability study (IEC 62366-1) | Paid or community | Participant recruitment and facilities usually cost money. |
 | Clinical investigation (required for class III unless an exception in Art. 61(4) to (6) applies) | Paid | Ethics fees, sites, monitoring, and insurance are outside services. Not priced here, and likely the largest single cash item. |
 | Purchased standards (ISO 13485, ISO 14971, IEC 62304, IEC 62366-1, and others) | Paid | Copyrighted; not priced here. |

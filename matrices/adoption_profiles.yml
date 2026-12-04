@@ -1,6 +1,6 @@
 version: 2
 owner_role: management_representative
-last_reviewed_on: "2026-12-04"
+last_reviewed_on: "2026-06-14"
 status: optional_adoption_aid
 
 disclaimer: >-
@@ -395,17 +395,17 @@ profiles:
     not_for:
       - Community projects that keep the shared version non-device (see digital_health_app).
       - Health institutions using their own software in-house (see in_house_clinical_software).
-      - Companies; use ai_diagnostic or the device controls directly. The controls are the same, only the governance layer differs.
+      - Companies; they need the same device controls without this governance layer (and ai_diagnostic only if the device embeds AI).
     adds_sops:
       - SOP-007  # Medical device file control
-      - SOP-008  # Design and development control (community changes enter as design changes)
-      - SOP-012  # Feedback and complaint handling (private channel next to public trackers)
+      - SOP-008  # Design and development control; adopter adds the community-change intake step
+      - SOP-012  # Feedback and complaint handling; adopter adds the public-tracker and private-channel steps
       - SOP-013  # Regulatory incident reporting
       - SOP-014  # Post-market surveillance
       - SOP-015  # Nonconforming product control
       - SOP-018  # Risk management
       - SOP-019  # Usability engineering
-      - SOP-021  # Information security management (release signing, keys, vulnerability disclosure)
+      - SOP-021  # Information security management; adopter adds release signing, SBOM, and vulnerability disclosure
       - SOP-023  # Data protection and privacy management
       - SOP-025  # Clinical evaluation and PMCF
     work_instructions:
@@ -448,7 +448,11 @@ profiles:
       - "GDPR / Swiss nFADP (where in scope)"
     boundary: >-
       Neither the EU MDR nor US law gives a non-profit manufacturer lighter
-      obligations, and the baseline asserts no relief. Every line of code in
+      obligations, and the baseline asserts no relief for non-profit status.
+      Size-based relief, such as MDR Art. 15(2) for micro and small
+      enterprises, applies on the usual conditions. The baseline SOPs have no
+      community-specific steps yet; the adopter adds them to SOP-008, SOP-012,
+      and SOP-021. Every line of code in
       the certified build is under the manufacturer's design controls: the
       initial intake is handled as legacy software (IEC 62304 clause 4.4) or by
       retrospective verification, third-party libraries as SOUP, and each later
@@ -467,28 +471,37 @@ profiles:
           layer (SOP-022, ISO/IEC 42001) as well.
       - to: eu_ai_act_high_risk
         when: >-
-          The device software is an AI system placed on the EU market and needs
-          notified-body assessment under the MDR.
+          The device software is an AI system that is high-risk under
+          Regulation (EU) 2024/1689 Art. 6(1), because it is, or is a safety
+          component of, a device that needs notified-body assessment, and it
+          is placed on the EU market.
     adopter_must_provide:
       - >-
         Governance: the legal entity that is the manufacturer; statutes or board
         resolutions naming top management and the management representative,
         with authority to stop a release or start a field safety corrective
         action regardless of community consensus; control of the name,
-        trademark, signing keys, and app-store accounts.
+        trademark, signing keys, domains, repository administration, and
+        app-store accounts, with escrow or deputies so no single person holds
+        them; and a site where unannounced audits can take place.
       - >-
         The intake rule for community code: the controlled repository, how the
         initial version is brought under IEC 62304 (legacy software or
         retrospective verification), the SOUP list for third-party libraries,
         and how later community changes are reviewed, verified, and accepted
         as design changes by trained staff (SOP-008, SOP-009, SOP-011,
-        SOP-020). A contribution policy (DCO or CLA) that traces every change
-        to a person.
+        SOP-020). A contribution policy that traces every change to a person
+        and gives the manufacturer the rights it needs: a DCO certifies
+        provenance only, so a CLA or an explicit licence grant may also be
+        needed.
       - >-
         Release integrity: builds made on infrastructure the manufacturer
         controls, pinned dependencies and an SBOM, signed releases, labelling
         and UDI that tell the certified build apart from community builds, and
-        a coordinated vulnerability disclosure process.
+        a coordinated vulnerability disclosure process. Security patches are
+        device changes: assess each one under IEC 62304, the notified body's
+        change rules, and the 510(k) change rules, and plan for doing this
+        quickly instead of keeping a long freeze.
       - >-
         A private channel for complaints and incidents next to public issue
         trackers, with redaction of health data and triage that separates the

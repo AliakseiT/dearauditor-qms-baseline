@@ -34,14 +34,15 @@ companion. The per-profile detail lives in [`profiles.md`](profiles.md). Staging
 | A digital-health / wellness app that is **not** a medical device | [Digital health app](profiles.md#digital-health-app) | All the controls this profile needs |
 | Software built inside a clinic for its own patients (not placed on the market) | [In-house clinical software](profiles.md#in-house-clinical-software) | Most controls; you supply the in-house regulatory basis |
 | A computerized system used in clinical research / trials | [Clinical-trial / study-support software](profiles.md#clinical-trial--study-support-software) | Opt-in; validation/security/privacy only — you supply the clinical-research layer |
-| Device software from an open community project, with a non-profit as the legal manufacturer | [Community and non-profit manufacturer](profiles.md#community-and-non-profit-manufacturer) | The device controls; you supply the community-governance layer |
 | A provider of a high-risk AI system on the EU market (Reg. (EU) 2024/1689) | [EU AI Act high-risk provider](profiles.md#eu-ai-act-high-risk-provider) | Only when the commitment moves to applied: SOP-024 + EN 18286 layer |
+| Device software from an open community project, with a non-profit as the legal manufacturer | [Community and non-profit manufacturer](profiles.md#community-and-non-profit-manufacturer) | The device controls; you supply the community-governance layer |
 
 Not sure whether your product is a medical device? Resolve qualification and
 classification first using
 [`matrices/regulatory_market_scope.yml`](../../matrices/regulatory_market_scope.yml).
-The answer decides whether you escalate to **AI-based diagnostic** or stay on a
-non-device profile.
+The answer decides whether you escalate to **AI-based diagnostic** (or, for a
+non-profit manufacturer of community code, **Community and non-profit
+manufacturer**) or stay on a non-device profile.
 
 ## The core baseline (every profile)
 
