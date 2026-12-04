@@ -35,22 +35,42 @@ MDCG 2019-11 also lists insulin dose software as class IIb. This is a working
 assumption for the cost model; the manufacturer classifies, and the notified
 body checks.
 
-## Where the money goes
+## The scenario: community work, paid certification
 
-Most of the cost is people, not fees. In the MedTech Europe 2024 survey,
-personnel was about 90% of first-year MDR cost and notified-body fees about 7%
-(verified,
+The model assumes all work inside the project is done pro bono by the
+community, and every mandatory external service is paid in full. So the totals
+below are cash only. Each item is marked:
+
+- **Community**: done by volunteers inside the QMS, no cash cost;
+- **Paid**: a fee or service the law makes mandatory, or that only an outside
+  party can provide;
+- **Paid or community**: depends on who is available and qualified.
+
+| Item | Who | Notes |
+|---|---|---|
+| QMS operation: document control, change control, training records, CAPA | Community | The baseline covers this. |
+| Software lifecycle, verification, validation (IEC 62304) | Community | |
+| Risk management (ISO 14971) | Community | |
+| Internal audits (ISO 13485 clause 8.2.4, SOP-003) | Community | Auditors must be trained and must not audit their own work, so pick them from another part of the project. |
+| Management review (SOP-004) | Community | |
+| Technical documentation, clinical evaluation report, PMCF plan, annual safety update report | Community | Writing only; the notified body's review of them is paid. |
+| Complaint handling, vigilance, post-market surveillance | Community | Needs a duty rota that meets the reporting deadlines (MDR Art. 87). |
+| Translations of instructions and user interface | Paid or community | Volunteer translations need a review step inside the QMS. |
+| Person responsible for regulatory compliance (MDR Art. 15) | Paid or community | Must have the qualifications in Art. 15(1); a volunteer can hold the role only with a written commitment. |
+| Summative usability study (IEC 62366-1) | Paid or community | Participant recruitment and facilities usually cost money. |
+| Clinical data beyond existing studies | Paid | Ethics fees, sites, and monitoring are outside services. Not priced here. |
+| Purchased standards (ISO 13485, ISO 14971, IEC 62304, IEC 62366-1, and others) | Paid | Copyrighted; not priced here. |
+| FDA fees | Paid | See below. |
+| Notified-body fees, including unannounced audits | Paid | See below. |
+| EU authorised representative, if the manufacturer is outside the EU | Paid | See below. |
+| Liability cover (MDR Art. 10(16)) | Paid | See below. |
+
+Pro bono work does not make the QMS lighter. In the MedTech Europe 2024
+survey, personnel was about 90% of first-year MDR cost and notified-body fees
+about 7% (verified,
 [report](https://www.medtecheurope.org/wp-content/uploads/2025/01/mte_report_ivdr_mdr_2024-v7.pdf)).
-The work below is needed for both markets and is not priced here:
-
-- an ISO 13485 QMS (the FDA QMSR has incorporated ISO 13485 since 2 February
-  2026, 89 FR 7496);
-- IEC 62304 software lifecycle, ISO 14971 risk management, IEC 62366-1
-  usability with a summative study, cybersecurity;
-- clinical evidence and post-market surveillance.
-
-The baseline reduces the QMS part of this work. It does not reduce the
-clinical, usability, or verification work.
+In this scenario, that 90% is volunteer time, and the project has to secure it
+for the device's whole life.
 
 ## US-only costs
 
@@ -69,21 +89,28 @@ registration); then USD 13,785 a year. **Estimate**, from the verified fees.
 
 Notified-body fees, from published list prices (verified, EUR excluding VAT):
 
-| Notified body, list | Application | Audit, per auditor-day | Technical documentation review |
-|---|---|---|---|
-| [BSI](https://www.bsigroup.com/siteassets/pdf/en/insights-and-media/insights/brochures/bsi-md-conformity-assessment-services-and-fees-mdr-eur-en-gb.pdf), effective 1 January 2026 | 3,024 to 6,048 | 2,290 | 4,032 per day, normally 4 to 12 days |
-| [NSAI](https://nsai.ie/images/uploads/medical-devices/Updated_pricelist_2024_online_version_20250307.pdf), effective 11 November 2024 | 3,500 | 3,000 | 3,250 per day, 19,500 to 75,000 per file; clinical evaluation review 4,050 per day |
-| [CMI](https://cmi.gov.cz/sites/all/files/public/download/Sluzby_oznameneho_subjektu/MDR/P04B_880-MP-A003_Price%20list%20CMI%20Medical_26-001.pdf), 2026 | 1,080 | 1,495 | 265 per hour for class IIb |
+| Notified body, list | Application | Audit, per auditor-day | Unannounced audit, per day | Technical documentation review |
+|---|---|---|---|---|
+| [BSI](https://www.bsigroup.com/siteassets/pdf/en/insights-and-media/insights/brochures/bsi-md-conformity-assessment-services-and-fees-mdr-eur-en-gb.pdf), effective 1 January 2026 | 3,024 to 6,048 | 2,290 | 4,810 to 8,842 | 4,032 per day, normally 4 to 12 days |
+| [NSAI](https://nsai.ie/images/uploads/medical-devices/Updated_pricelist_2024_online_version_20250307.pdf), effective 11 November 2024 | 3,500 | 3,000 | 6,000 (two auditors) | 3,250 per day, 19,500 to 75,000 per file; clinical evaluation review 4,050 per day |
+| [CMI](https://cmi.gov.cz/sites/all/files/public/download/Sluzby_oznameneho_subjektu/MDR/P04B_880-MP-A003_Price%20list%20CMI%20Medical_26-001.pdf), 2026 | 1,080 | 1,495 | 3,200 (two auditors) | 265 per hour for class IIb |
 
 **Estimate** for the example, at these list prices. Assumptions: 6 to 10
 auditor-days for the initial QMS audit; 8 to 12 days of technical documentation
 review for a new class IIb dosing system; 3 to 6 days of clinical evaluation
-review; 3 to 5 auditor-days of surveillance a year.
+review; 3 to 5 auditor-days of surveillance a year; unannounced audits of 1.5
+to 2 days, at a rate of 3 in every 5 years. The MDR requires at least one
+unannounced audit every five years (Annex IX section 3.4); 3 in 5 is a planning
+assumption for a class IIb device, not a legal figure.
 
-| | First certification | Each following year |
+| Item | Amount | Basis |
 |---|---|---|
-| Notified-body fees | EUR 50,000 to 140,000 | EUR 15,000 to 35,000, plus an unannounced audit at least once in five years |
-| Time to certificate | 13 to 18 months at most notified bodies for a new MDR QMS certificate (verified, [18th notified body survey](https://ppri.goeg.at/system/files/inline-files/2025-10_18NBSurvey_MD_IVD_MDAvailabilityStudy.pdf)) | |
+| First certification | EUR 50,000 to 140,000 | application, initial audit, documentation and clinical evaluation review |
+| Surveillance, each following year | EUR 15,000 to 35,000 | annual fee and 3 to 5 audit-days |
+| One unannounced audit | EUR 4,800 to 12,000, plus travel | CMI 3,200 x 1.5 days to NSAI 6,000 x 2 days |
+| Unannounced audits, per year at 3 in 5 years | EUR 2,900 to 7,200 | one audit x 3/5 |
+| Total each following year | EUR 18,000 to 42,000 | surveillance plus unannounced audits |
+| Time to certificate | 13 to 18 months at most notified bodies for a new MDR QMS certificate | verified, [18th notified body survey](https://ppri.goeg.at/system/files/inline-files/2025-10_18NBSurvey_MD_IVD_MDAvailabilityStudy.pdf) |
 
 Other EU-only items, with no verified price. Get quotes:
 
@@ -149,15 +176,23 @@ qualify.
 
 ## Summary for the example
 
+Cash only, under the scenario above: community work is pro bono; fees are paid
+in full. Five years means the first certification year plus four years of
+surveillance. EU recertification in year 5 is not included.
+
 | | US (already cleared) | EU, added |
 |---|---|---|
-| Regulator or notified-body fees, first year | about USD 21,000 | EUR 50,000 to 140,000 |
-| The same, each following year | USD 13,785 | EUR 15,000 to 35,000 |
-| Structural extras | none | authorised representative, translations, annual safety report, liability cover |
-| Time | 25 months for Tidepool Loop | 13 to 18 months for most notified bodies, after the dossier is ready |
+| Internal audits, QMS work, documentation | Community, no cash | Community, no cash |
+| Fees, first year | USD 20,948 (510(k) small business 7,163 + registration 13,785) | EUR 50,000 to 140,000 |
+| Fees, each following year | USD 13,785 | EUR 18,000 to 42,000, including unannounced audits at 3 in 5 years |
+| Fees over five years | USD 76,088 (7,163 + 5 x 13,785) | EUR 124,000 to 316,000 |
+| Paid extras without a verified price | standards | standards, authorised representative, liability cover, clinical data if needed |
+| Time | 25 months for Tidepool Loop | 13 to 18 months for most notified bodies, after the documentation is ready |
 
-All totals are **estimates**. The people who build and maintain the evidence
-cost more than either column.
+The US figures are verified fees. The EU figures are **estimates** from the
+list prices and assumptions above. Five-year EU total: first certification
+(50,000 to 140,000) + 4 x surveillance (15,000 to 35,000) + 3 unannounced audits
+(4,800 to 12,000 each).
 
 ## Not checked
 
