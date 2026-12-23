@@ -102,7 +102,11 @@ export class FakeGithub {
   /** Answers this process's own fetch calls until the returned function is called. */
   install(): () => void {
     const realFetch = globalThis.fetch;
-    globalThis.fetch = (input, init) => this.handle(new Request(input, init));
+    globalThis.fetch = (input, init) => {
+      const request = new Request(input, init);
+      const isStore = new URL(request.url).host === process.env.FIRESTORE_EMULATOR_HOST;
+      return isStore ? realFetch(request) : this.handle(request);
+    };
     return () => { globalThis.fetch = realFetch; };
   }
 }
@@ -115,7 +119,7 @@ export interface Service {
   close(): Promise<void>;
 }
 
-async function openInProcess(store: PinStore, cleanup: () => Promise<void>, overrides: Partial<Vars>): Promise<Service> {
+async function openInProcess(store: PinStore, overrides: Partial<Vars>): Promise<Service> {
   const github = new FakeGithub();
   const uninstall = github.install();
   const env: Env = { ...makeVars(overrides), PIN_KV: store };
@@ -123,7 +127,7 @@ async function openInProcess(store: PinStore, cleanup: () => Promise<void>, over
     store,
     github,
     send: (path, fields) => handleRequest(new Request(`${BASE_URL}${path}`, requestInit(fields)), env),
-    close: async () => { uninstall(); await cleanup(); },
+    close: async () => uninstall(),
   };
 }
 
@@ -145,15 +149,17 @@ export const PLATFORMS: Array<{ name: string; skip: boolean; open(overrides?: Pa
   {
     name: "Node with in-memory store",
     skip: false,
-    open: (overrides = {}) => openInProcess(new MemoryStore(), async () => {}, overrides),
+    open: (overrides = {}) => openInProcess(new MemoryStore(), overrides),
   },
   {
     name: "Node with Firestore emulator",
     skip: !process.env.FIRESTORE_EMULATOR_HOST,
     open: (overrides = {}) => {
       // A fresh collection per service keeps test files independent.
-      const store = new FirestoreStore({ projectId: "test", collection: `test_${randomUUID()}` });
-      return openInProcess(store, () => store.close(), overrides);
+      const store = new FirestoreStore({
+        projectId: "test", collection: `test_${randomUUID()}`, emulatorHost: process.env.FIRESTORE_EMULATOR_HOST,
+      });
+      return openInProcess(store, overrides);
     },
   },
   {

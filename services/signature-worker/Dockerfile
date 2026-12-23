@@ -1,8 +1,8 @@
 FROM node:24-alpine
 WORKDIR /app
 ENV NODE_ENV=production
-COPY package.json package-lock.json ./
-RUN npm ci --omit=dev --ignore-scripts --no-fund --no-audit
+# The service has no npm dependencies, so there is nothing to install.
+COPY package.json ./
 COPY src ./src
 ARG WORKER_VERSION=dev-unversioned
 ENV WORKER_VERSION=$WORKER_VERSION PORT=8080

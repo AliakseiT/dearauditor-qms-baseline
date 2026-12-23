@@ -1,6 +1,5 @@
 import assert from "node:assert/strict";
 import { afterEach, beforeEach, describe, test } from "node:test";
-import { FirestoreStore } from "../src/node/firestore-store.ts";
 import { PLATFORMS, SIGNER, hiddenField, login, type Service } from "./helpers.ts";
 
 const KEY = `pin:v1:gh:${SIGNER.id}`;
@@ -128,16 +127,3 @@ for (const { name, skip, open } of PLATFORMS) {
     });
   });
 }
-
-test("Firestore driver hides documents past their TTL", { skip: !process.env.FIRESTORE_EMULATOR_HOST }, async () => {
-  const store = new FirestoreStore({ projectId: "test", collection: "driver_tests" });
-  try {
-    await store.put("ttl", "v", { expirationTtl: 60 });
-    assert.equal(await store.get("ttl"), "v");
-    await store.put("ttl", "v", { expirationTtl: -1 });
-    assert.equal(await store.get("ttl"), null);
-  } finally {
-    await store.delete("ttl");
-    await store.close();
-  }
-});

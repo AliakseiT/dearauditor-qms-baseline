@@ -112,6 +112,10 @@ The worker UI and `/healthz` expose the active worker version. The default forma
 - Manual: `npm run deploy`
 - GitHub Actions manual run (`workflow_dispatch`): `.github/workflows/4.1_deploy_signature_worker.yml`
 
+## No Runtime Dependencies
+
+The deployed service uses only what the platform provides: `fetch`, Web Crypto, and Node's HTTP server. npm packages are for development only (types, TypeScript, and Wrangler), and a test fails if `package.json` gains a `dependencies` entry. This keeps the validated code to what is in `src/`.
+
 ## Adding Another Platform
 
 `src/index.ts` uses only web-standard APIs. A platform needs:

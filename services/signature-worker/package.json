@@ -17,10 +17,6 @@
     "typescript": "^6.0.3",
     "wrangler": "^4.154.0"
   },
-  "dependencies": {
-    "@google-cloud/firestore": "^9.4.1",
-    "@hono/node-server": "^2.1.13"
-  },
   "engines": {
     "node": ">=22.18"
   }
