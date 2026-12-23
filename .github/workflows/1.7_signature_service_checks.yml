@@ -44,5 +44,18 @@ jobs:
       - name: Bundle for Cloudflare Workers
         run: npx wrangler deploy --dry-run
 
-      - name: Build the container image
-        run: docker build -t signature-worker .
+      - name: Build and start the generic image
+        run: |
+          docker build --build-arg WORKER_VERSION=ci -t signature-worker .
+          ./test/start_image.sh signature-worker
+
+      - name: Build and start the Google Cloud image on its managed base
+        run: |
+          docker build -f Dockerfile.gcp -t signature-worker-gcp .
+          # Cloud Run layers the two at deploy time; this does the same locally.
+          docker build -t signature-worker-gcp-run - <<'DOCKERFILE'
+          FROM europe-west1-docker.pkg.dev/serverless-runtimes/google-24/runtimes/nodejs24
+          COPY --from=signature-worker-gcp / /
+          CMD ["node", "src/node/server.ts"]
+          DOCKERFILE
+          ./test/start_image.sh signature-worker-gcp-run

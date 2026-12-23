@@ -8,10 +8,12 @@ Runs the signing ceremony on Cloud Run, with credentials in Firestore and secret
 |---|---|---|
 | Cloud Run service | `signature-worker` | Public, scales to zero, at most 3 instances |
 | Firestore database | `signature-worker` | Collection `signature_credentials`, TTL policy on `expires_at`, delete protection |
-| Artifact Registry repository | `signature-worker` | Container images |
+| Artifact Registry repository | `signature-worker` | Application images |
 | Secret Manager secrets | `signature-oauth-client-secret`, `signature-app-private-key`, `signature-state-secret`, `signature-pin-pepper` | Stored in the chosen region |
 | Runtime service account | `signature-worker-run` | Can read these secrets and use this database only |
 | Deploy service account | `signature-worker-deploy` | Used by GitHub Actions through Workload Identity Federation. No key is created |
+
+The deployed image contains only this service's source. Cloud Run runs it on Google's `nodejs24` base image, and Google patches the operating system and Node.js without a new deployment.
 
 Firestore TTL deletion can lag by about a day. It is cleanup only: the service rejects an expired PIN on the first read after expiry.
 
@@ -44,6 +46,8 @@ Firestore TTL deletion can lag by about a day. It is cleanup only: the service r
 3. Set the GitHub OAuth App callback URL to `<GCP_SIGNATURE_BASE_URL>/auth/callback`. An OAuth App has one callback URL. To keep a Cloudflare deployment working while you test, register a second OAuth App for Google Cloud.
 
 4. Run workflow `4.3 Deploy Signature Service to GCP` from `main`. It tests the service, pushes the image, deploys it by digest, and checks that the running version matches. The digest and version are in the run summary; keep them as validation evidence.
+
+   The digest identifies the application only. Node.js 24 security releases arrive without a deployment, so describe the managed base image in the `SOP-006` record. The service logs the Node.js version each time it starts.
 
 5. Test a full signature, and approve the `SOP-006` validation record before production use.
 

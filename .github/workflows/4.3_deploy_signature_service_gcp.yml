@@ -20,6 +20,7 @@ jobs:
       PROJECT_ID: ${{ vars.GCP_PROJECT_ID }}
       REGION: ${{ vars.GCP_REGION }}
       SERVICE: signature-worker
+      BASE_IMAGE: nodejs24
       PUBLIC_BASE_URL: ${{ vars.GCP_SIGNATURE_BASE_URL }}
     steps:
       - name: Check required variables
@@ -69,7 +70,7 @@ jobs:
           version="$(npm run --silent print-version)"
           image="${REGION}-docker.pkg.dev/${PROJECT_ID}/signature-worker/signature-worker"
           printf '%s' "$ACCESS_TOKEN" | docker login -u oauth2accesstoken --password-stdin "https://${REGION}-docker.pkg.dev"
-          docker build --build-arg "WORKER_VERSION=${version}" -t "${image}:${version}" .
+          docker build -f Dockerfile.gcp -t "${image}:${version}" .
           docker push "${image}:${version}"
           digest="$(docker inspect --format '{{index .RepoDigests 0}}' "${image}:${version}")"
           [[ "$digest" == *@sha256:* ]]
@@ -79,6 +80,7 @@ jobs:
       - name: Deploy to Cloud Run by digest
         env:
           IMAGE: ${{ steps.image.outputs.digest }}
+          WORKER_VERSION: ${{ steps.image.outputs.version }}
           OAUTH_CLIENT_ID: ${{ vars.SIGNATURE_OAUTH_CLIENT_ID }}
           APP_ID: ${{ secrets.QMS_BOT_APP_ID }}
           REPO_ALIASES_JSON: ${{ vars.SIGNATURE_REPO_ALIASES_JSON }}
@@ -87,6 +89,7 @@ jobs:
           # A file avoids escaping the JSON alias map; JSON is valid YAML.
           jq -n '{
             PUBLIC_BASE_URL: env.PUBLIC_BASE_URL,
+            WORKER_VERSION: env.WORKER_VERSION,
             GITHUB_OAUTH_CLIENT_ID: env.OAUTH_CLIENT_ID,
             QMS_BOT_APP_ID: env.APP_ID,
             REPO_ALIASES_JSON: env.REPO_ALIASES_JSON,
@@ -96,7 +99,7 @@ jobs:
             FIRESTORE_DATABASE_ID: "signature-worker"
           }' > "$RUNNER_TEMP/env.yaml"
           gcloud run deploy "$SERVICE" \
-            --project "$PROJECT_ID" --region "$REGION" --image "$IMAGE" \
+            --project "$PROJECT_ID" --region "$REGION" --image "$IMAGE" --base-image "$BASE_IMAGE" \
             --service-account "signature-worker-run@${PROJECT_ID}.iam.gserviceaccount.com" \
             --env-vars-file "$RUNNER_TEMP/env.yaml" \
             --set-secrets "GITHUB_OAUTH_CLIENT_SECRET=signature-oauth-client-secret:latest,QMS_BOT_APP_PRIVATE_KEY=signature-app-private-key:latest,SIGNATURE_STATE_SECRET=signature-state-secret:latest,PIN_PEPPER=signature-pin-pepper:latest" \
@@ -114,7 +117,8 @@ jobs:
           {
             echo "Deployed signature service \`${VERSION}\`"
             echo
-            echo "- Image: \`${IMAGE}\`"
+            echo "- Application image: \`${IMAGE}\`"
+            echo "- Base image: \`${BASE_IMAGE}\`, managed and patched by Google"
             echo "- Service URL: ${url}"
             echo "- Configured public URL: ${PUBLIC_BASE_URL}"
           } >> "$GITHUB_STEP_SUMMARY"

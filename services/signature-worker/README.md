@@ -122,7 +122,7 @@ The deployed service uses only what the platform provides: `fetch`, Web Crypto, 
 
 1. A `PinStore` driver (`src/pin-store.ts`: `get`, `put`, `delete`), selected by `PIN_STORE_DRIVER` in `src/node/server.ts`. `src/node/firestore-store.ts` is the reference.
 2. An entry in `PLATFORMS` in `test/helpers.ts`, so the whole ceremony suite runs against it.
-3. A deploy workflow for the existing `Dockerfile`.
+3. A deploy workflow. `Dockerfile` runs anywhere; `Dockerfile.gcp` holds only the application, for Cloud Run's managed base image.
 
 The attestation fields `version: "PART11-CF-WORKER-V2"` and `mode: "cloudflare_worker_github_oauth_pin"` are the same on every platform. They identify the validated evidence format, not the host.
 

@@ -1,0 +1,9 @@
+# Application layer only, for Cloud Run's managed base image (deployed with
+# --base-image). Google supplies and patches the operating system and Node.js.
+# This image does not start on its own; use Dockerfile anywhere else.
+FROM scratch
+WORKDIR /workspace
+COPY package.json ./
+COPY src ./src
+USER 33:33
+CMD ["node", "src/node/server.ts"]
