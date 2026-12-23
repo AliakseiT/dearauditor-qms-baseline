@@ -7,11 +7,21 @@
     "deploy": "node ./scripts/run_with_version.mjs deploy",
     "dev": "node ./scripts/run_with_version.mjs dev",
     "print-version": "node ./scripts/run_with_version.mjs print",
-    "typecheck": "tsc --noEmit"
+    "start": "node src/node/server.ts",
+    "test": "node --test \"test/*.test.ts\"",
+    "typecheck": "tsc --noEmit && tsc --noEmit -p tsconfig.node.json"
   },
   "devDependencies": {
     "@cloudflare/workers-types": "^5.20261028.1",
+    "@types/node": "^24.19.5",
     "typescript": "^6.0.3",
     "wrangler": "^4.154.0"
+  },
+  "dependencies": {
+    "@google-cloud/firestore": "^9.4.1",
+    "@hono/node-server": "^2.1.13"
+  },
+  "engines": {
+    "node": ">=22.18"
   }
 }

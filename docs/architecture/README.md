@@ -18,7 +18,7 @@ DearAuditor Open QMS Baseline is a GitHub-native QMS operating model built from:
 - GitHub Pull Requests for controlled review and approval
 - GitHub Actions for policy evaluation, signing orchestration, training automation, and immutable publication
 - GitHub Releases for immutable record and QMS release packaging
-- a Cloudflare-hosted signature worker for the primary post-merge signature ceremony
+- a signature worker, hosted on Cloudflare Workers or Google Cloud Run, for the primary post-merge signature ceremony
 
 The canonical controlled reading surface remains GitHub at the approved commit or tag. QMS releases are formalized by tags matching `QMS-YYYY-MM-DD-RNNN`.
 
@@ -33,7 +33,7 @@ For open-source distribution, this repository acts as the public upstream baseli
 | GitHub Pull Requests | Controlled review, approval, and merge boundary for QMS document and record changes. |
 | GitHub Actions | Policy evaluation, reviewer assignment, signature orchestration, training automation, publication, and maintenance jobs. |
 | GitHub Releases | Immutable publication surface for quality records and formal QMS release packages. |
-| Cloudflare signature worker | External signer UI and OAuth/PIN ceremony for the primary electronic-signature path. |
+| Signature worker (Cloudflare Workers or Google Cloud Run) | External signer UI and OAuth/PIN ceremony for the primary electronic-signature path. |
 | GitHub OAuth App | Verifies signer GitHub identity for the signature worker. In adopter deployments, this app registration belongs to the adopting company's GitHub organization or account. |
 | GitHub App token | Required for signature-attestation comments, PR automation, and merges, including PRs that modify workflow files. In adopter deployments, this GitHub App belongs to the adopting company's GitHub organization or account and is installed only on the adopter-controlled repositories that need it. |
 | Signer registry (`matrices/signer_registry.json`) | Source for resolved signatory legal names and job titles in attestation output. |
@@ -74,12 +74,13 @@ flowchart LR
     w14["1.4 qms content gate<br/>1.4_qms_content_gate.yml<br/>Includes risk-record schema validation"]
     w15["1.5 PR description gate<br/>1.5_pr_description_gate.yml"]
     w16["1.6 release evidence gate<br/>1.6_release_evidence_gate.yml<br/>Report mode for release notes"]
+    w17["1.7 signature service checks<br/>1.7_signature_service_checks.yml"]
   end
 
   subgraph signature_pub["2 Signature and Publication Gates"]
     w21["2.1 PR signature request gate<br/>2.1_pr_signature_request_gate.yml"]
     w26["2.6 PR signature label reconciliation<br/>2.6_pr_signature_label_reconciliation.yml"]
-    signer_ui["Signature worker<br/>(Cloudflare Worker + GitHub OAuth + PIN)"]
+    signer_ui["Signature worker<br/>(Cloudflare or Cloud Run + GitHub OAuth + PIN)"]
     w24["2.4 signature attestation title page<br/>2.4_signature_attestation_title_page.yml"]
     w22["2.2 publish QMS records<br/>2.2_publish_qms_records.yml"]
     w23["2.3 publish QMS release<br/>2.3_publish_qms_release.yml"]
@@ -97,12 +98,14 @@ flowchart LR
   subgraph platform["4 Platform and Maintenance"]
     w41["4.1 deploy signature worker<br/>4.1_deploy_signature_worker.yml"]
     w42["4.2 artifact quota cleanup<br/>4.2_artifact_quota_cleanup.yml"]
+    w43["4.3 deploy signature service to GCP<br/>4.3_deploy_signature_service_gcp.yml"]
   end
 
   pr_open --> w11
   pr_open --> w14
   pr_open --> w15
   pr_open --> w16
+  pr_open --> w17
   pr_review --> w12
   pr_review --> w13
   pr_closed --> w21
@@ -148,6 +151,7 @@ flowchart LR
 | `1.4_qms_content_gate.yml` | `pull_request` | Validates revision-history, README navigation/index, training-matrix synchronization, ISO 9001 matrix publication/mapping, configured record-index sanity checks, and risk-record schema validation for controlled content changes. | Active |
 | `1.5_pr_description_gate.yml` | `pull_request` | Validates that the PR body contains structural headers for `Summary`, `Why` (or `Context`), and `Validation` (or `Testing`). | Active |
 | `1.6_release_evidence_gate.yml` | `pull_request` on release notes | Reports controlled-document signature coverage and traceability coverage for QMS release-note PRs; report mode does not block merges while historical evidence coverage is being baselined. | Report mode |
+| `1.7_signature_service_checks.yml` | `pull_request` on signature worker paths | Runs the signing-ceremony tests on Node, Firestore, and the Workers runtime, and builds both deployment artifacts. | Active |
 
 ### 7.2 Signature and Publication Gates
 | Workflow | Primary trigger | Purpose | Status |
@@ -173,12 +177,13 @@ flowchart LR
 |---|---|---|---|
 | `4.1_deploy_signature_worker.yml` | `workflow_dispatch` | Deploys the Cloudflare signature worker. | Active |
 | `4.2_artifact_quota_cleanup.yml` | `workflow_dispatch` | Deletes old workflow artifacts to control storage quota. | Active maintenance |
+| `4.3_deploy_signature_service_gcp.yml` | `workflow_dispatch` | Alternative to `4.1`: builds the signature worker image and deploys it to Cloud Run by digest, using Workload Identity Federation. | Optional |
 
 ## 8. External Dependencies and Trust Boundaries
 | Dependency | Boundary | Purpose |
 |---|---|---|
 | GitHub-hosted Actions runner | External platform runtime | Execute automation logic, evaluate configured gates, and publish releases. |
-| Cloudflare Workers | External service | Hosts the signer-facing ceremony, validates link signatures, and posts attestation comments through the GitHub App. |
+| Cloudflare Workers, or Google Cloud Run with Firestore and Secret Manager | External service | Hosts the signer-facing ceremony, validates link signatures, and posts attestation comments through the GitHub App. |
 | GitHub OAuth App registration | Adopter-owned identity integration | Verifies signer GitHub identity for the signature worker. The adopter creates and controls the OAuth app registration used for its regulated QMS trust boundary. |
 | GitHub App credentials | Adopter-owned secret-managed integration | Authenticates PR-comment posting, signature requests, attestations, and repository automation. The adopter creates and installs the GitHub App on the adopter-controlled repositories that need QMS automation. |
 | Repository secrets and variables | Controlled configuration | Provide signing and deployment configuration. |

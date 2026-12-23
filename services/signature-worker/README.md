@@ -1,21 +1,24 @@
 # signature-worker
 
-Cloudflare Worker that hosts the QMS signature ceremony UI and callback backend.
+Service that hosts the QMS signature ceremony UI and callback backend. The same code runs on:
+
+- **Cloudflare Workers** with KV (this file and [`SETUP.md`](./SETUP.md))
+- **Google Cloud Run** with Firestore ([`SETUP_GCP.md`](./SETUP_GCP.md))
 
 ## What It Does
 
 - Serves signer-facing ceremony page at `GET /sign`.
 - Accepts stable signer links from QMS workflows and rebuilds signing context from the latest request comment.
 - Uses GitHub OAuth App login for identity verification (`read:user` scope).
-- Enforces a second-factor 6-digit signature PIN stored as salted PBKDF2-SHA256 hash in Cloudflare KV.
-- Applies automatic PIN TTL deletion after 60 days (`expirationTtl=5184000`).
+- Enforces a second-factor 6-digit signature PIN stored as salted PBKDF2-SHA256 hash in the platform store (Cloudflare KV or Firestore).
+- Expires a PIN 60 days after it is set. The service enforces this on every read; the store TTL only cleans up.
 - Returns `pin_expiring_soon` when less than 7 days remain.
 - Validates signer eligibility against the latest PR signature request comment.
 - Posts immutable attestation comment back to the PR (`<!-- SIGNATURE_ATTESTATION_V1 -->`).
 
 ## Endpoints
 
-- `GET /healthz`
+- `GET /healthz` (also `GET /health`, because Cloud Run reserves paths ending in `z`)
 - `GET /sign`
 - `POST /auth/start`
 - `GET /auth/callback`
@@ -97,12 +100,27 @@ Required GitHub App organization permissions:
 3. `npm install`
 4. `npm run dev`
 
+Checks:
+
+- `npm run typecheck`
+- `npm test` runs the full ceremony against a fake GitHub, on Node and on the Workers runtime. Set `FIRESTORE_EMULATOR_HOST` to include Firestore.
+
 The worker UI and `/healthz` expose the active worker version. The default format is `YYYY-MM-DD-<short git hash>` in UTC, derived automatically from the checked-out repository state.
 
 ## Deploy
 
 - Manual: `npm run deploy`
 - GitHub Actions manual run (`workflow_dispatch`): `.github/workflows/4.1_deploy_signature_worker.yml`
+
+## Adding Another Platform
+
+`src/index.ts` uses only web-standard APIs. A platform needs:
+
+1. A `PinStore` driver (`src/pin-store.ts`: `get`, `put`, `delete`), selected by `PIN_STORE_DRIVER` in `src/node/server.ts`. `src/node/firestore-store.ts` is the reference.
+2. An entry in `PLATFORMS` in `test/helpers.ts`, so the whole ceremony suite runs against it.
+3. A deploy workflow for the existing `Dockerfile`.
+
+The attestation fields `version: "PART11-CF-WORKER-V2"` and `mode: "cloudflare_worker_github_oauth_pin"` are the same on every platform. They identify the validated evidence format, not the host.
 
 ## Hosted Option
 

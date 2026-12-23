@@ -1,0 +1,6 @@
+# Allowlist: this directory can hold .env.local and .dev.vars with live secrets.
+*
+!package.json
+!package-lock.json
+!src
+**/.DS_Store

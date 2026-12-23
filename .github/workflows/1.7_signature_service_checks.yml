@@ -1,0 +1,48 @@
+name: 1.7 Signature Service Checks
+
+on:
+  pull_request:
+    paths:
+      - services/signature-worker/**
+      - .github/workflows/1.7_signature_service_checks.yml
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: services/signature-worker
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+
+      - name: Setup Node
+        uses: actions/setup-node@v5
+        with:
+          node-version: '24'
+
+      - name: Install dependencies
+        run: npm ci --no-fund --no-audit
+
+      - name: Typecheck
+        run: npm run typecheck
+
+      - name: Start Firestore emulator
+        run: |
+          docker run -d -p 127.0.0.1:8787:8787 gcr.io/google.com/cloudsdktool/google-cloud-cli:emulators \
+            gcloud emulators firestore start --host-port=0.0.0.0:8787
+          timeout 60 bash -c 'until curl -sf http://127.0.0.1:8787 >/dev/null; do sleep 1; done'
+
+      - name: Run ceremony tests on Node, Firestore, and the Workers runtime
+        env:
+          FIRESTORE_EMULATOR_HOST: 127.0.0.1:8787
+        run: npm test
+
+      - name: Bundle for Cloudflare Workers
+        run: npx wrangler deploy --dry-run
+
+      - name: Build the container image
+        run: docker build -t signature-worker .
