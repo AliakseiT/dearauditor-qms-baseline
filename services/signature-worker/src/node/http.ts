@@ -1,7 +1,7 @@
 import { createServer, type IncomingMessage, type Server } from "node:http";
 
 // The largest legitimate request is a form with a session token and a credential.
-const MAX_BODY_BYTES = 256 * 1024;
+export const MAX_BODY_BYTES = 256 * 1024;
 
 /** Serves a web-standard request handler with Node's HTTP server. */
 export function createHttpServer(handler: (request: Request) => Promise<Response>, origin: string): Server {
@@ -14,7 +14,7 @@ export function createHttpServer(handler: (request: Request) => Promise<Response
     try {
       const body = await readBody(incoming);
       if (body === null) return reply(413, "Request too large.");
-      request = toRequest(incoming, body, origin);
+      request = toRequest(origin, incoming.url ?? "", incoming.method ?? "GET", toHeaders(incoming), body);
     } catch {
       return reply(400, "Bad request.");
     }
@@ -41,15 +41,20 @@ async function readBody(incoming: IncomingMessage): Promise<Buffer<ArrayBuffer> 
   return Buffer.concat(chunks);
 }
 
-function toRequest(incoming: IncomingMessage, body: Buffer<ArrayBuffer>, origin: string): Request {
-  const path = incoming.url ?? "";
+/** Builds a request on the configured origin. Throws if the target is not a path. */
+export function toRequest(
+  origin: string, path: string, method: string, headers: Headers, body: Buffer<ArrayBuffer>,
+): Request {
   // Joined as text: resolving "//host/path" as a relative URL would change the host.
   if (!path.startsWith("/")) throw new Error("Unsupported request target.");
+  const hasBody = method !== "GET" && method !== "HEAD";
+  return new Request(`${origin}${path}`, { method, headers, ...(hasBody && { body }) });
+}
+
+function toHeaders(incoming: IncomingMessage): Headers {
   const headers = new Headers();
   for (const [name, values] of Object.entries(incoming.headersDistinct)) {
     for (const value of values ?? []) headers.append(name, value);
   }
-  const method = incoming.method ?? "GET";
-  const hasBody = method !== "GET" && method !== "HEAD";
-  return new Request(`${origin}${path}`, { method, headers, ...(hasBody && { body }) });
+  return headers;
 }

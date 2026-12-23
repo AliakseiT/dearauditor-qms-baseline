@@ -1,6 +1,6 @@
 # DearAuditor Open QMS Baseline Sign Setup
 
-This guide covers Cloudflare Workers. For Google Cloud Run, see [`SETUP_GCP.md`](./SETUP_GCP.md).
+This guide covers Cloudflare Workers. For other platforms, see [`SETUP_GCP.md`](./SETUP_GCP.md), [`SETUP_AWS.md`](./SETUP_AWS.md), [`SETUP_AZURE.md`](./SETUP_AZURE.md), or [`SETUP_DOCKER.md`](./SETUP_DOCKER.md).
 
 ## 1. GitHub OAuth App Configuration
 

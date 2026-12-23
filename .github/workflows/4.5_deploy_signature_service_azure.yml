@@ -1,0 +1,122 @@
+name: 4.5 Deploy Signature Service to Azure
+run-name: 4.5 Deploy Signature Service to Azure
+
+# Deploys the same signing service as 4.1 to Azure Container Apps. Prepare the subscription
+# with services/signature-worker/scripts/setup_azure.sh, which prints these variables.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  id-token: write
+
+concurrency:
+  group: deploy-signature-service-azure
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    env:
+      APP: signature-worker
+      RESOURCE_GROUP: ${{ vars.AZURE_RESOURCE_GROUP }}
+      REGISTRY: ${{ vars.AZURE_REGISTRY }}
+      RUNTIME_CLIENT_ID: ${{ vars.AZURE_RUNTIME_CLIENT_ID }}
+      COSMOS_ENDPOINT: ${{ vars.AZURE_COSMOS_ENDPOINT }}
+      PUBLIC_BASE_URL: ${{ vars.AZURE_SIGNATURE_BASE_URL }}
+      OAUTH_CLIENT_ID: ${{ vars.SIGNATURE_OAUTH_CLIENT_ID }}
+    steps:
+      - name: Check required variables
+        env:
+          TENANT_ID: ${{ vars.AZURE_TENANT_ID }}
+          SUBSCRIPTION_ID: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+          DEPLOY_CLIENT_ID: ${{ vars.AZURE_DEPLOY_CLIENT_ID }}
+        run: |
+          missing=0
+          for name in TENANT_ID SUBSCRIPTION_ID DEPLOY_CLIENT_ID RESOURCE_GROUP REGISTRY RUNTIME_CLIENT_ID \
+            COSMOS_ENDPOINT PUBLIC_BASE_URL OAUTH_CLIENT_ID; do
+            [[ -n "${!name}" ]] || { echo "::error::Missing repository variable behind ${name}"; missing=1; }
+          done
+          exit "$missing"
+
+      - name: Checkout
+        uses: actions/checkout@v5
+
+      - name: Setup Node
+        uses: actions/setup-node@v5
+        with:
+          node-version: '24'
+
+      - name: Typecheck and test
+        working-directory: services/signature-worker
+        run: |
+          npm ci --no-fund --no-audit
+          npm run typecheck
+          npm test
+
+      - name: Authenticate to Azure
+        uses: azure/login@v2
+        with:
+          client-id: ${{ vars.AZURE_DEPLOY_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+
+      - name: Build and push image
+        id: image
+        working-directory: services/signature-worker
+        run: |
+          version="$(npm run --silent print-version)"
+          image="${REGISTRY}.azurecr.io/signature-worker"
+          az acr login --name "$REGISTRY"
+          docker build --pull --build-arg "WORKER_VERSION=${version}" -t "${image}:${version}" .
+          docker push "${image}:${version}"
+          digest="$(docker inspect --format '{{index .RepoDigests 0}}' "${image}:${version}")"
+          [[ "$digest" == *@sha256:* ]]
+          echo "version=${version}" >> "$GITHUB_OUTPUT"
+          echo "digest=${digest}" >> "$GITHUB_OUTPUT"
+
+      - name: Deploy to Container Apps by digest
+        env:
+          IMAGE: ${{ steps.image.outputs.digest }}
+          APP_ID: ${{ secrets.QMS_BOT_APP_ID }}
+          REPO_ALIASES_JSON: ${{ vars.SIGNATURE_REPO_ALIASES_JSON }}
+          QMS_AUTOMATION_BOT_LOGINS: ${{ vars.QMS_AUTOMATION_BOT_LOGINS }}
+        run: |
+          settings=(
+            "PUBLIC_BASE_URL=${PUBLIC_BASE_URL}"
+            "GITHUB_OAUTH_CLIENT_ID=${OAUTH_CLIENT_ID}"
+            "QMS_BOT_APP_ID=${APP_ID}"
+            "PIN_STORE_DRIVER=cosmos"
+            "COSMOS_ENDPOINT=${COSMOS_ENDPOINT}"
+            "COSMOS_DATABASE=signature-worker"
+            "COSMOS_CONTAINER=signature_credentials"
+            "AZURE_CLIENT_ID=${RUNTIME_CLIENT_ID}"
+            "GITHUB_OAUTH_CLIENT_SECRET=secretref:oauth-client-secret"
+            "QMS_BOT_APP_PRIVATE_KEY=secretref:app-private-key"
+            "SIGNATURE_STATE_SECRET=secretref:state-secret"
+            "PIN_PEPPER=secretref:pin-pepper"
+          )
+          [[ -z "$REPO_ALIASES_JSON" ]] || settings+=("REPO_ALIASES_JSON=${REPO_ALIASES_JSON}")
+          [[ -z "$QMS_AUTOMATION_BOT_LOGINS" ]] || settings+=("QMS_AUTOMATION_BOT_LOGINS=${QMS_AUTOMATION_BOT_LOGINS}")
+          az containerapp ingress update --name "$APP" --resource-group "$RESOURCE_GROUP" --target-port 8080 --output none
+          az containerapp update --name "$APP" --resource-group "$RESOURCE_GROUP" --image "$IMAGE" \
+            --replace-env-vars "${settings[@]}" --output none
+
+      - name: Verify the deployed version
+        env:
+          VERSION: ${{ steps.image.outputs.version }}
+          IMAGE: ${{ steps.image.outputs.digest }}
+        run: |
+          # The previous revision answers until the new one is ready.
+          for _ in $(seq 1 24); do
+            health="$(curl -s "${PUBLIC_BASE_URL}/health" || true)"
+            [[ "$(jq -r .version <<< "$health" 2>/dev/null)" == "$VERSION" ]] && break
+            sleep 5
+          done
+          echo "$health"
+          [[ "$(jq -r .version <<< "$health")" == "$VERSION" ]]
+          {
+            echo "Deployed signature service \`${VERSION}\`"
+            echo
+            echo "- Image: \`${IMAGE}\`"
+            echo "- Public URL: ${PUBLIC_BASE_URL}"
+          } >> "$GITHUB_STEP_SUMMARY"

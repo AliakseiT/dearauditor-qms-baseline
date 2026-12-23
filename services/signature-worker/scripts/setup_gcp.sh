@@ -3,6 +3,8 @@
 set -euo pipefail
 
 SERVICE_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+# shellcheck source=scripts/setup_common.sh
+source "${SERVICE_DIR}/scripts/setup_common.sh"
 ENV_FILE="${SERVICE_DIR}/.env.local"
 PROJECT_ID=""
 REGION=""
@@ -49,15 +51,8 @@ if [[ -z "$PROJECT_ID" || -z "$REGION" || -z "$GH_REPO" ]]; then
   usage >&2
   exit 1
 fi
-for cmd in gcloud gh; do
-  command -v "$cmd" >/dev/null || { echo "Required command not found: $cmd" >&2; exit 1; }
-done
-[[ -f "$ENV_FILE" ]] || { echo "Missing env file: $ENV_FILE" >&2; exit 1; }
-
-set -a
-# shellcheck disable=SC1090
-source "$ENV_FILE"
-set +a
+require_commands gcloud gh
+load_env_file "$ENV_FILE"
 
 gc() { gcloud --project "$PROJECT_ID" --quiet "$@"; }
 exists() { gc "$@" >/dev/null 2>&1; }
@@ -68,15 +63,6 @@ run() {
   else
     gc "$@" >/dev/null
   fi
-}
-
-secret_value() {
-  local value="${!1:-}"
-  case "$value" in
-    ""|*...*|CHANGEME*|REPLACE_WITH_*|"<"*">")
-      echo "Missing value for $1 in ${ENV_FILE}" >&2; return 1 ;;
-  esac
-  printf '%s' "$value"
 }
 
 create_secret() {

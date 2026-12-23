@@ -5,6 +5,7 @@ on:
     paths:
       - services/signature-worker/**
       - .github/workflows/1.7_signature_service_checks.yml
+      - .github/workflows/4.[1345]_deploy_*.yml
 
 permissions:
   contents: read
@@ -30,15 +31,23 @@ jobs:
       - name: Typecheck
         run: npm run typecheck
 
-      - name: Start Firestore emulator
+      - name: Check the setup scripts
+        run: shellcheck -x scripts/*.sh test/*.sh
+
+      - name: Start the storage emulators
         run: |
+          docker run -d -p 127.0.0.1:8788:8000 amazon/dynamodb-local
+          docker run -d -p 127.0.0.1:8789:8081 mcr.microsoft.com/cosmosdb/linux/azure-cosmos-emulator:vnext-latest
           docker run -d -p 127.0.0.1:8787:8787 gcr.io/google.com/cloudsdktool/google-cloud-cli:emulators \
             gcloud emulators firestore start --host-port=0.0.0.0:8787
-          timeout 60 bash -c 'until curl -sf http://127.0.0.1:8787 >/dev/null; do sleep 1; done'
+          timeout 90 bash -c 'until curl -sf http://127.0.0.1:8787 && curl -sf http://127.0.0.1:8789; do sleep 1; done' >/dev/null
 
-      - name: Run ceremony tests on Node, Firestore, and the Workers runtime
+      - name: Run the ceremony tests on every platform
         env:
           FIRESTORE_EMULATOR_HOST: 127.0.0.1:8787
+          DYNAMODB_EMULATOR_URL: http://127.0.0.1:8788
+          COSMOS_EMULATOR_URL: http://127.0.0.1:8789
+          REQUIRE_EMULATORS: 1
         run: npm test
 
       - name: Bundle for Cloudflare Workers
@@ -47,7 +56,7 @@ jobs:
       - name: Build and start the generic image
         run: |
           docker build --build-arg WORKER_VERSION=ci -t signature-worker .
-          ./test/start_image.sh signature-worker
+          ./test/start_image.sh signature-worker -e PIN_STORE_DRIVER=file -v credentials:/data
 
       - name: Build and start the Google Cloud image on its managed base
         run: |
@@ -59,3 +68,6 @@ jobs:
           CMD ["node", "src/node/server.ts"]
           DOCKERFILE
           ./test/start_image.sh signature-worker-gcp-run
+
+      - name: Start the service in the AWS Lambda runtime
+        run: ./test/start_lambda.sh
