@@ -150,6 +150,10 @@ function createEvidence({ repository, appIds, trust = {}, accounts = {} }) {
   if (trustedApps.size === 0) {
     throw new Error('QMS_BOT_APP_ID is not configured, so signature evidence cannot be verified.');
   }
+  const formerApps = trust.former_apps || [];
+  if (formerApps.some((app) => !lower(app.app_id) || !Date.parse(app.valid_until))) {
+    throw new Error(`${TRUST_FILE}: every entry of former_apps needs app_id and valid_until.`);
+  }
   const repositoryNames = [repository, ...(trust.former_names || [])];
   const pinnedComments = trust.pinned_comments || {};
   const signingKeys = readSigningKeys(trust.signing_keys);
@@ -163,8 +167,10 @@ function createEvidence({ repository, appIds, trust = {}, accounts = {} }) {
     const app = comment?.performed_via_github_app;
     // GitHub also names an app when a person acts through it. Only the app's
     // own account has the type "Bot".
-    return comment?.user?.type === 'Bot' && Boolean(app)
-      && (trustedApps.has(lower(app.id)) || trustedApps.has(lower(app.client_id)));
+    if (comment?.user?.type !== 'Bot' || !app) return false;
+    const isFormerApp = formerApps.some((former) =>
+      lower(former.app_id) === lower(app.id) && Date.parse(comment.created_at) < Date.parse(former.valid_until));
+    return trustedApps.has(lower(app.id)) || trustedApps.has(lower(app.client_id)) || isFormerApp;
   }
 
   // Why a comment is not evidence, or ''.

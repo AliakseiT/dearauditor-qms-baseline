@@ -38,7 +38,7 @@ jobs:
     steps:
       - name: Resolve and validate training release tag
         id: gate
-        uses: actions/github-script@v8
+        uses: actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd # v8.0.0
         env:
           TRAINING_RELEASE_TAG_REGEX: ${{ env.TRAINING_RELEASE_TAG_REGEX }}
         with:
@@ -186,7 +186,7 @@ jobs:
 
       - name: Checkout
         if: steps.gate.outputs.run_training == 'true'
-        uses: actions/checkout@v5
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
           ref: ${{ steps.gate.outputs.checkout_ref }}
           fetch-depth: 0
@@ -194,7 +194,7 @@ jobs:
 
       - name: Setup Python
         if: steps.gate.outputs.run_training == 'true'
-        uses: actions/setup-python@v6
+        uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6.3.0
         with:
           python-version: '3.11'
 
@@ -848,7 +848,7 @@ jobs:
 
       - name: Open consolidated training diff issues
         if: steps.gate.outputs.run_training == 'true'
-        uses: actions/github-script@v8
+        uses: actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd # v8.0.0
         env:
           ENTRIES_PATH: ${{ steps.payload.outputs.entries_path }}
         with:

@@ -148,6 +148,12 @@ def gh_api_json(gh_binary: str, route: str, *, paginate: bool = False) -> Any:
     return flatten_pages(payload)
 
 
+def published_releases(gh_binary: str, repo: str) -> list[dict[str, Any]]:
+    # A draft can have the tag of a published release. Its files would replace the published ones.
+    releases = gh_api_json(gh_binary, f"repos/{repo}/releases?per_page=100", paginate=True)
+    return [release for release in releases if not release.get("draft")]
+
+
 def classify_tag(name: str) -> str:
     if QMS_TAG_RE.fullmatch(name):
         return "qms_release"
@@ -359,7 +365,7 @@ def export_catalog(args: argparse.Namespace) -> int:
     ensure_dir(output_dir)
 
     tags = gh_api_json(gh_binary, f"repos/{repo}/tags?per_page=100", paginate=True)
-    releases = gh_api_json(gh_binary, f"repos/{repo}/releases?per_page=100", paginate=True)
+    releases = published_releases(gh_binary, repo)
     catalog = build_snapshot_catalog(tags, releases)
 
     write_json(output_dir / "snapshot_catalog.json", catalog)
@@ -394,7 +400,7 @@ def export_snapshot(args: argparse.Namespace) -> int:
 
     repository = gh_api_json(gh_binary, f"repos/{repo}")
     tags = gh_api_json(gh_binary, f"repos/{repo}/tags?per_page=100", paginate=True)
-    releases = gh_api_json(gh_binary, f"repos/{repo}/releases?per_page=100", paginate=True)
+    releases = published_releases(gh_binary, repo)
     issues = gh_api_json(gh_binary, f"repos/{repo}/issues?state=all&direction=asc&per_page=100", paginate=True)
     pulls = gh_api_json(gh_binary, f"repos/{repo}/pulls?state=all&sort=updated&direction=asc&per_page=100", paginate=True)
 

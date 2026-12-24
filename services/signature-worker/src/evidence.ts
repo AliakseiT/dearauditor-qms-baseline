@@ -22,6 +22,8 @@ export interface IssueComment {
 /** The entry of one repository in matrices/signature_trust.json. */
 export interface RepositoryTrust {
   former_names?: string[];
+  /** Apps that posted requests and attestations before the current one. */
+  former_apps?: Array<{ app_id: string | number; valid_until: string }>;
   pinned_comments?: Record<string, string>;
   signing_keys?: TrustedSigningKey[];
   /** Issue that gets security events as comments, such as "acme/qms-security#1". */
@@ -112,6 +114,9 @@ export class EvidenceReader {
     this.keys = keys;
     this.strictMode = options.trust.strict_mode || null;
     this.#strictSince = this.strictMode ? Date.parse(this.strictMode.from) : Infinity;
+    if ((options.trust.former_apps || []).some((app) => !lower(app.app_id) || !Date.parse(app.valid_until))) {
+      throw new Error("matrices/signature_trust.json: every entry of former_apps needs app_id and valid_until.");
+    }
     // Without the service's signature, the mode of an attestation would be only a claim.
     if (this.strictMode && !(this.#strictSince >= 0 && keys.isRequiredAt(this.#strictSince))) {
       throw new Error("matrices/signature_trust.json: strict_mode needs a valid 'from' and a signing key from that time on.");
@@ -207,7 +212,9 @@ export class EvidenceReader {
     if (comment.user?.type !== "Bot") return false;
     const app = comment.performed_via_github_app;
     if (app && [lower(app.id), lower(app.client_id)].includes(lower(this.#options.appId))) return true;
-    return this.#botLogins.has(lower(comment.user.login));
+    const isFormerApp = (this.#options.trust.former_apps || []).some((former) =>
+      lower(former.app_id) === lower(app?.id) && Date.parse(comment.created_at || "") < Date.parse(former.valid_until));
+    return isFormerApp || this.#botLogins.has(lower(comment.user.login));
   }
 
   /** Genuine comments from before the app, listed one by one in the trust file. */

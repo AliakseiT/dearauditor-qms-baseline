@@ -20,6 +20,9 @@ const strictTrust = { ...trust, strict_mode: { from: '2025-12-01T00:00:00Z' } };
 const accounts = { alice: 4242 };
 const STRICT = { policy: 'strict', passkey: { user_verified: true } };
 
+const FORMER_APP = { user: { login: 'old-bot[bot]', type: 'Bot' }, performed_via_github_app: { id: 99, client_id: 'Iv23old' } };
+const formerApp = (valid_until) => ({ former_apps: [{ app_id: 99, valid_until }] });
+
 const pinned = attestation({}, STRANGER);
 const unsignedWithNewText = signed().body.replace('Alice Example', 'Mallory');
 const swapped = signed();
@@ -32,6 +35,7 @@ const ACCEPTED = {
   'an unsigned attestation from before the first key': { comments: [attestation()], trust: { signing_keys: [signingKey('2027-01-01T00:00:00Z').entry] } },
   'a signed attestation while no key is listed': { comments: [signed()] },
   'a key that ended after the signature': { comments: [signed()], trust: { signing_keys: [{ ...key.entry, valid_until: '2029-01-01T00:00:00Z' }] } },
+  'a comment by the former app from its time': { comments: [attestation({}, FORMER_APP)], trust: formerApp('2027-01-01T00:00:00Z') },
   'a strict signature in strict mode': { comments: [signed(STRICT)], trust: strictTrust, accounts },
   'a standard signature from before strict mode': { comments: [signed()], trust: { ...trust, strict_mode: { from: '2027-01-01T00:00:00Z' } } },
   'a pinned comment in strict mode': { comments: [pinned], trust: { ...strictTrust, pinned_comments: { [pinned.id]: sha256(pinned.body) } } },
@@ -44,6 +48,10 @@ const REJECTED = {
   'a comment by another app': {
     comments: [attestation({}, { user: { login: 'github-actions[bot]', type: 'Bot' }, performed_via_github_app: { id: 15368, slug: 'github-actions' } })],
     reason: /not posted by/,
+  },
+  'a comment by the former app after its time': { comments: [attestation({}, FORMER_APP)], trust: formerApp('2025-12-31T00:00:00Z'), reason: /not posted by/ },
+  'a person acting through the former app': {
+    comments: [attestation({}, { ...FORMER_APP, user: { login: 'mallory', type: 'User' } })], trust: formerApp('2027-01-01T00:00:00Z'), reason: /not posted by/,
   },
   'a person acting through the app': { comments: [attestation({}, { user: { login: 'mallory', type: 'User' } })], reason: /not posted by/ },
   'an edited comment': { comments: [attestation({}, EDITED)], reason: /edited after posting/ },
