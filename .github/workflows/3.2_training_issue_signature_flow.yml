@@ -24,6 +24,11 @@ jobs:
       github.event.issue.pull_request == null
     runs-on: ubuntu-latest
     steps:
+      - name: Checkout default branch
+        uses: actions/checkout@v5
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+
       - name: Create GitHub App token for issue updates
         id: app_token
         uses: actions/create-github-app-token@v3
@@ -37,6 +42,8 @@ jobs:
       - name: Post signature request when checklist is complete
         uses: actions/github-script@v8
         env:
+          QMS_BOT_APP_ID: ${{ secrets.QMS_BOT_APP_ID }}
+          QMS_SIGNATURE_APP_ID: ${{ vars.QMS_SIGNATURE_APP_ID }}
           SIGNATURE_UI_BASE_URL: ${{ vars.SIGNATURE_UI_BASE_URL }}
         with:
           github-token: ${{ steps.app_token.outputs.token }}
@@ -90,16 +97,12 @@ jobs:
               issue_number: issue.number,
               per_page: 100,
             });
-            const requestComments = comments
-              .filter((c) => String(c.body || '').includes('<!-- training-signature-request -->'))
-              .sort((a, b) => Date.parse(a.created_at || 0) - Date.parse(b.created_at || 0));
-            const hasAttestation = comments.some((c) => {
-              const b = String(c.body || '');
-              return b.includes('<!-- SIGNATURE_ATTESTATION_V1 -->') ||
-                b.includes('<!-- PART11_ATTESTATION_V1 -->') ||
-                b.includes('<!-- signature-native-attestation -->') ||
-                b.includes('<!-- part11-native-attestation -->');
-            });
+            const signatureEvidence = require(`${process.env.GITHUB_WORKSPACE}/.github/scripts/signature-evidence.js`);
+            const evidence = signatureEvidence.fromWorkflow(context);
+            const latestRequest = evidence.latestRequest(comments, '<!-- training-signature-request -->');
+            const hasAttestation = Boolean(latestRequest) && evidence.collectSignatures({
+              comments, request: latestRequest, recordNumber: issue.number, hashes: evidence.trainingIssueHashes(issue),
+            }).complete;
             async function ensureLabel(name, color, description) {
               try {
                 const existing = await github.rest.issues.getLabel({
@@ -258,19 +261,13 @@ jobs:
               '</details>',
             ].join('\n');
 
-            const latestRequest = requestComments.length > 0 ? requestComments[requestComments.length - 1] : null;
-            if (latestRequest) {
-              await github.rest.issues.updateComment({
-                owner: context.repo.owner,
-                repo: context.repo.repo,
-                comment_id: latestRequest.id,
-                body: requestBody,
-              });
+            // A changed request is a new comment: an edited one is not evidence.
+            if (signatureEvidence.isSameRequest(latestRequest, requestBody)) {
               await applyState(ACTIVE_LABELS.outstanding.name, [
                 ACTIVE_LABELS.complete.name,
                 ...LEGACY_LABELS,
               ]);
-              core.info(`Updated training signature request for issue #${issue.number}.`);
+              core.info(`Issue #${issue.number} already has this signature request.`);
               return;
             }
 
@@ -323,6 +320,9 @@ jobs:
 
       - name: Close signed training issues and publish immutable release
         uses: actions/github-script@v8
+        env:
+          QMS_BOT_APP_ID: ${{ secrets.QMS_BOT_APP_ID }}
+          QMS_SIGNATURE_APP_ID: ${{ vars.QMS_SIGNATURE_APP_ID }}
         with:
           github-token: ${{ steps.app_token.outputs.token }}
           script: |
@@ -334,29 +334,10 @@ jobs:
               'signatures/outstanding',
               'signatures/complete',
             ];
-            function parseJsonBlock(text) {
-              const m = String(text || '').match(/```json\s*([\s\S]*?)```/i);
-              if (!m || !m[1]) return null;
-              try { return JSON.parse(m[1]); } catch { return null; }
-            }
+            const signatureEvidence = require(`${process.env.GITHUB_WORKSPACE}/.github/scripts/signature-evidence.js`);
+            const evidence = signatureEvidence.fromWorkflow(context);
 
             const checklistSectionRegex = /### (?:Controlled Document Checklist|SOP Delta Checklist)([\s\S]*?)(?:\n###\s|\n##\s|$)/i;
-            const attestationMarkers = [
-              '<!-- SIGNATURE_ATTESTATION_V1 -->',
-              '<!-- PART11_ATTESTATION_V1 -->',
-              '<!-- signature-native-attestation -->',
-              '<!-- part11-native-attestation -->',
-            ];
-
-            if (context.eventName === 'issue_comment') {
-              const commentBody = String(context.payload.comment?.body || '');
-              const isAttestationComment = attestationMarkers.some((marker) => commentBody.includes(marker));
-              if (!isAttestationComment) {
-                core.info('Issue comment is not a signature attestation; skipping reconciliation.');
-                return;
-              }
-            }
-
             function parseChecklistItems(body) {
               const sectionMatch = String(body || '').match(checklistSectionRegex);
               if (!sectionMatch) return [];
@@ -423,7 +404,7 @@ jobs:
                 per_page: 100,
               });
 
-              const alreadyCompleted = comments.some((c) => String(c.body || '').includes('<!-- training-signature-complete -->'));
+              const alreadyCompleted = evidence.withMarker(comments, '<!-- training-signature-complete -->').length > 0;
               if (alreadyCompleted) { skippedCount += 1; continue; }
 
               const markerMatch = issueBody.match(/training-release:user=([A-Za-z0-9-]+)/i)
@@ -432,32 +413,16 @@ jobs:
               const assigneeUser = ((issue.assignees || [])[0]?.login || '').toLowerCase();
               const expectedSigner = assigneeUser || markerUser;
 
-              const candidateComments = comments
-                .filter((c) => {
-                  const b = String(c.body || '');
-                  return attestationMarkers.some((marker) => b.includes(marker));
-                })
-                .sort((a, b) => Date.parse(a.created_at || 0) - Date.parse(b.created_at || 0));
-
-              let selected = null;
-              let selectedCommentUrl = '';
-              for (let i = candidateComments.length - 1; i >= 0; i -= 1) {
-                const c = candidateComments[i];
-                const parsed = parseJsonBlock(c.body || '');
-                if (!parsed) continue;
-
-                const attRepo = String(parsed.repository || '').toLowerCase();
-                const expectedRepo = `${context.repo.owner}/${context.repo.repo}`.toLowerCase();
-                const attNumber = Number.parseInt(String(parsed.record_number || parsed.pr_number || ''), 10);
-                if (attRepo !== expectedRepo || attNumber !== issue.number) continue;
-
-                const signer = String(parsed.user_id || parsed.actor_login || '').toLowerCase();
-                if (expectedSigner && signer !== expectedSigner) continue;
-
-                selected = parsed;
-                selectedCommentUrl = String(c.html_url || '');
-                break;
-              }
+              const request = evidence.latestRequest(comments, '<!-- training-signature-request -->');
+              const { signatures, rejected } = request
+                ? evidence.collectSignatures({
+                    comments, request, recordNumber: issue.number, hashes: evidence.trainingIssueHashes(issue),
+                  })
+                : { signatures: [], rejected: [] };
+              signatureEvidence.logRejected(core, rejected);
+              const signature = signatures.find((entry) => !expectedSigner || entry.login === expectedSigner);
+              const selected = signature?.payload;
+              const selectedCommentUrl = String(signature?.comment.html_url || '');
 
               if (!selected) { skippedCount += 1; continue; }
 

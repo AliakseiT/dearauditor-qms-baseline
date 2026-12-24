@@ -70,7 +70,7 @@ jobs:
               core.setFailed(`PR #${prNumber} author could not be resolved for Part 11 signer list.`);
               return;
             }
-            const automationBotLogins = new Set(['dearauditor-open-qms-bot', 'dearauditor-open-qms-bot[bot]', 'dearauditor-qms-baseline-bot', 'dearauditor-qms-baseline-sign', 'github-actions[bot]']);
+            const automationBotLogins = new Set(['dearauditor-open-qms-bot[bot]', 'dearauditor-qms-baseline-bot[bot]', 'dearauditor-qms-baseline-sign[bot]', 'github-actions[bot]']);
             const isAutomationAuthor = automationBotLogins.has(authorLogin);
             const sigMatch = [...body.matchAll(/\*\*Required Signatures:\*\*\s*([^\n]+)/gi)].pop() || null;
             let required = sigMatch ? Number.parseInt(sigMatch[1].trim(), 10) : 1;
@@ -385,18 +385,13 @@ jobs:
               issue_number: prNumber,
               per_page: 100,
             });
-            const requestComments = comments
-              .filter((comment) => {
-                const commentBody = String(comment.body || '');
-                return commentBody.includes('<!-- signature-native-signature-request -->') ||
-                  commentBody.includes('<!-- part11-native-signature-request -->');
-              })
-              .sort((a, b) => Date.parse(a.created_at || 0) - Date.parse(b.created_at || 0));
-            const hasAttestation = comments.some((comment) => {
-              const commentBody = String(comment.body || '');
-              return commentBody.includes('<!-- signature-native-attestation -->') ||
-                commentBody.includes('<!-- part11-native-attestation -->');
-            });
+            const signatureEvidence = require(`${process.env.GITHUB_WORKSPACE}/.github/scripts/signature-evidence.js`);
+            const evidence = signatureEvidence.fromWorkflow(context);
+            const latestRequest = evidence.latestRequest(comments);
+            const hasAttestation = evidence.withMarker(comments, [
+              '<!-- signature-native-attestation -->',
+              '<!-- part11-native-attestation -->',
+            ]).length > 0;
             if (hasAttestation) {
               core.info(`PR #${prNumber} already has a native attestation comment; skipping request post.`);
               return;
@@ -442,15 +437,9 @@ jobs:
               '</details>',
             ].filter(Boolean).join('\n');
 
-            const latestRequest = requestComments.length > 0 ? requestComments[requestComments.length - 1] : null;
-            if (latestRequest) {
-              await github.rest.issues.updateComment({
-                owner: context.repo.owner,
-                repo: context.repo.repo,
-                comment_id: latestRequest.id,
-                body,
-              });
-              core.info(`Updated signature request comment for PR #${prNumber}.`);
+            // A changed request is a new comment: an edited one is not evidence.
+            if (signatureEvidence.isSameRequest(latestRequest, body)) {
+              core.info(`PR #${prNumber} already has this signature request.`);
               return;
             }
 
@@ -461,6 +450,8 @@ jobs:
               body,
             });
         env:
+          QMS_BOT_APP_ID: ${{ secrets.QMS_BOT_APP_ID }}
+          QMS_SIGNATURE_APP_ID: ${{ vars.QMS_SIGNATURE_APP_ID }}
           PR_NUMBER: ${{ steps.parse.outputs.pr_number }}
           MEANING: ${{ steps.roles.outputs.meaning_of_signature }}
           ROLES: ${{ steps.roles.outputs.signatory_roles }}

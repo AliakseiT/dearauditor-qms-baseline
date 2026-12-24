@@ -75,6 +75,7 @@ flowchart LR
     w15["1.5 PR description gate<br/>1.5_pr_description_gate.yml"]
     w16["1.6 release evidence gate<br/>1.6_release_evidence_gate.yml<br/>Report mode for release notes"]
     w17["1.7 signature service checks<br/>1.7_signature_service_checks.yml"]
+    w18["1.8 workflow script checks<br/>1.8_workflow_script_checks.yml"]
   end
 
   subgraph signature_pub["2 Signature and Publication Gates"]
@@ -108,6 +109,7 @@ flowchart LR
   pr_open --> w15
   pr_open --> w16
   pr_open --> w17
+  pr_open --> w18
   pr_review --> w12
   pr_review --> w13
   pr_closed --> w21
@@ -154,6 +156,7 @@ flowchart LR
 | `1.5_pr_description_gate.yml` | `pull_request` | Validates that the PR body contains structural headers for `Summary`, `Why` (or `Context`), and `Validation` (or `Testing`). | Active |
 | `1.6_release_evidence_gate.yml` | `pull_request` on release notes | Reports controlled-document signature coverage and traceability coverage for QMS release-note PRs; report mode does not block merges while historical evidence coverage is being baselined. | Report mode |
 | `1.7_signature_service_checks.yml` | `pull_request` on signature worker paths | Runs the signing-ceremony tests on Node, Firestore, and the Workers runtime, and builds both deployment artifacts. | Active |
+| `1.8_workflow_script_checks.yml` | `pull_request` on workflow, script, and trust-file paths | Tests the shared signature evidence reader, the signature steps of the 2.x and 3.x workflows, and the Python policy scripts. | Active |
 
 ### 7.2 Signature and Publication Gates
 | Workflow | Primary trigger | Purpose | Status |
@@ -196,6 +199,15 @@ Signature-status labels are part of the operating model for merged PRs and signe
 
 - `signature/outstanding` means the merged PR has an active signature request and is still awaiting the required attestations.
 - `signature/complete` means the latest active signature request has enough valid attestations for that PR or issue / hash / meaning combination.
+
+Signature requests, attestations, and completion notices are PR or issue comments. All 2.x and 3.x workflows read them through `.github/scripts/signature-evidence.js`, which accepts a comment only when:
+
+- the QMS GitHub App (`QMS_BOT_APP_ID`) posted it. If the signature service runs as a separate GitHub App, set the repository variable `QMS_SIGNATURE_APP_ID` to the ID of that app
+- nobody edited the request or the attestation after posting. A changed request is always a new comment
+- the attestation belongs to this repository and record, and its hash matches both the request and the current record
+- the signer and role are part of the request
+
+`matrices/signature_trust.json` is optional. It lists, per repository, earlier repository names (`former_names`) and genuine comments that an earlier app or a person posted (`pinned_comments`, comment ID to SHA-256 of the comment text). Changes to it need the approvals for `matrices/`.
 
 ## 9. Tag Namespaces
 

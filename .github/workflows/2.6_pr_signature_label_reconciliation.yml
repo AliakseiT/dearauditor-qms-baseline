@@ -57,15 +57,8 @@ jobs:
         with:
           github-token: ${{ steps.app_token.outputs.token }}
           script: |
-            // Trusted default-branch module (checked out above). Prefers the
-            // structured SIGNATURE_REQUEST_CONTEXT_V1 block and falls back to
-            // the human-readable list in BOTH its Markdown (pre-#412) and HTML
-            // (post-#412) shapes. Replaces the inline parser that regressed
-            // with PR #412 (Markdown-only regexes returned null on HTML
-            // comments even when the structured block parsed, so merged PRs
-            // never received signature/complete — see QMS-2026-07-09-R005).
-            // Unit-tested in .github/scripts/signature-request-context.test.js.
-            const { parseSignatureRequestContext } = require(`${process.env.GITHUB_WORKSPACE}/.github/scripts/signature-request-context.js`);
+            const signatureEvidence = require(`${process.env.GITHUB_WORKSPACE}/.github/scripts/signature-evidence.js`);
+            const evidence = signatureEvidence.fromWorkflow(context);
 
             const ACTIVE_LABELS = {
               outstanding: {
@@ -94,54 +87,19 @@ jobs:
               return;
             }
 
+            let pr;
             try {
-              await github.rest.pulls.get({
+              pr = (await github.rest.pulls.get({
                 owner: context.repo.owner,
                 repo: context.repo.repo,
                 pull_number: prNumber,
-              });
+              })).data;
             } catch (error) {
               if (error.status === 404) {
                 core.info(`Issue #${prNumber} is not a pull request; skipping signature label reconciliation.`);
                 return;
               }
               throw error;
-            }
-
-            function parseJsonBlock(text) {
-              const match = String(text || '').match(/```json\s*([\s\S]*?)```/i);
-              if (!match || !match[1]) return null;
-              try {
-                return JSON.parse(match[1].trim());
-              } catch {
-                return null;
-              }
-            }
-
-            function normalizeAttestation(comment) {
-              const body = String(comment.body || '');
-              const payload = parseJsonBlock(body);
-              if (!payload) return null;
-
-              if (body.includes('<!-- SIGNATURE_ATTESTATION_V1 -->') || body.includes('<!-- PART11_ATTESTATION_V1 -->')) {
-                return {
-                  signerLogin: String(payload.user_id || '').trim().toLowerCase(),
-                  signerRole: String(payload.signer_role || '').trim(),
-                  targetHash: String(payload.target_hash || payload.commit_hash || '').trim().toLowerCase(),
-                  meaning: String(payload.meaning_of_signature || '').trim(),
-                };
-              }
-
-              if (body.includes('<!-- signature-native-attestation -->') || body.includes('<!-- part11-native-attestation -->')) {
-                return {
-                  signerLogin: String(payload.actor_login || payload.user_id || '').trim().toLowerCase(),
-                  signerRole: String(payload.signer_role || '').trim(),
-                  targetHash: String(payload.target_hash || payload.commit_hash || '').trim().toLowerCase(),
-                  meaning: String(payload.meaning_of_signature || '').trim(),
-                };
-              }
-
-              return null;
             }
 
             async function ensureLabel(name, color, description) {
@@ -214,56 +172,22 @@ jobs:
               per_page: 100,
             });
 
-            const requestComments = comments
-              .filter((comment) => {
-                const body = String(comment.body || '');
-                return body.includes('<!-- signature-native-signature-request -->') ||
-                  body.includes('<!-- part11-native-signature-request -->') ||
-                  body.includes('<!-- signature-request -->') ||
-                  body.includes('<!-- part11-signature-request -->');
-              })
-              .sort((a, b) => Date.parse(a.created_at || 0) - Date.parse(b.created_at || 0));
-
-            if (requestComments.length === 0) {
-              core.info(`PR #${prNumber} has no signature request comment; leaving labels unchanged.`);
-              return;
-            }
-
-            const request = parseSignatureRequestContext(requestComments[requestComments.length - 1].body || '');
+            const request = evidence.latestRequest(comments);
             if (!request) {
-              core.warning(`Could not parse the latest signature request context for PR #${prNumber}; leaving labels unchanged.`);
+              core.info(`PR #${prNumber} has no readable signature request from the QMS GitHub App; leaving labels unchanged.`);
               return;
             }
+            const { signatures, rejected, complete } = evidence.collectSignatures({
+              comments, request, recordNumber: prNumber, hashes: evidence.pullRequestHashes(pr),
+            });
+            signatureEvidence.logRejected(core, rejected);
 
-            const signerRoleMap = new Map(request.signers.map((entry) => [entry.signer, entry.role.toLowerCase()]));
-            const roleSet = new Set(request.roles.map((role) => role.toLowerCase()));
-            const eligibleSignerSet = new Set(request.eligibleSigners.map((signer) => signer.toLowerCase()));
-            const signedBy = new Set();
-
-            for (const comment of comments) {
-              const attestation = normalizeAttestation(comment);
-              if (!attestation) continue;
-              if (attestation.targetHash !== request.hash) continue;
-              if (attestation.meaning !== request.meaning) continue;
-              if (!attestation.signerLogin) continue;
-              if (eligibleSignerSet.size > 0 && !eligibleSignerSet.has(attestation.signerLogin)) continue;
-
-              const expectedRole = signerRoleMap.get(attestation.signerLogin);
-              if (expectedRole) {
-                if (attestation.signerRole.toLowerCase() !== expectedRole) continue;
-              } else if (roleSet.size > 0 && !roleSet.has(attestation.signerRole.toLowerCase())) {
-                continue;
-              }
-
-              signedBy.add(attestation.signerLogin);
-            }
-
-            if (signedBy.size >= request.requiredSignatures) {
+            if (complete) {
               await applyState(ACTIVE_LABELS.complete.name, [
                 ACTIVE_LABELS.outstanding.name,
                 ...LEGACY_LABELS,
               ]);
-              core.info(`PR #${prNumber} has ${signedBy.size}/${request.requiredSignatures} required signatures. Marked ${ACTIVE_LABELS.complete.name}.`);
+              core.info(`PR #${prNumber} has ${signatures.length}/${request.requiredSignatures} required signatures. Marked ${ACTIVE_LABELS.complete.name}.`);
               return;
             }
 
@@ -271,6 +195,8 @@ jobs:
               ACTIVE_LABELS.complete.name,
               ...LEGACY_LABELS,
             ]);
-            core.info(`PR #${prNumber} has ${signedBy.size}/${request.requiredSignatures} required signatures. Marked ${ACTIVE_LABELS.outstanding.name}.`);
+            core.info(`PR #${prNumber} has ${signatures.length}/${request.requiredSignatures} required signatures. Marked ${ACTIVE_LABELS.outstanding.name}.`);
         env:
+          QMS_BOT_APP_ID: ${{ secrets.QMS_BOT_APP_ID }}
+          QMS_SIGNATURE_APP_ID: ${{ vars.QMS_SIGNATURE_APP_ID }}
           WORKFLOW_INPUT_PR_NUMBER: ${{ github.event.inputs.pr_number || '' }}

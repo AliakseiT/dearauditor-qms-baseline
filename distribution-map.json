@@ -23,6 +23,10 @@
     },
     {
       "kind": "path",
+      "value": ".github/scripts"
+    },
+    {
+      "kind": "path",
       "value": ".github/workflows"
     },
     {
