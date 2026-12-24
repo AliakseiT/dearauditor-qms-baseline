@@ -50,11 +50,14 @@ jobs:
       - name: Resolve signature inputs
         id: siginput
         uses: actions/github-script@v8
+        env:
+          INPUT_PR_NUMBER: ${{ github.event.inputs.pr_number }}
+          INPUT_SIGNER_FULL_NAME: ${{ github.event.inputs.signer_full_name }}
         with:
           github-token: ${{ steps.app_token.outputs.token }}
           script: |
-            const prNumber = Number.parseInt(`${{ github.event.inputs.pr_number }}`, 10);
-            const signerFullName = `${{ github.event.inputs.signer_full_name }}`.trim();
+            const prNumber = Number.parseInt(process.env.INPUT_PR_NUMBER, 10);
+            const signerFullName = String(process.env.INPUT_SIGNER_FULL_NAME || '').trim();
             const meaning = '';
             const signerRole = '';
             const authMethod = 'GitHub App workflow dispatch';
@@ -147,7 +150,7 @@ jobs:
 
               const marker = '<!-- signature-auto-reviewers -->';
               const legacyMarker = '<!-- part11-auto-reviewers -->';
-              const automationBotLogins = new Set(['dearauditor-open-qms-bot', 'dearauditor-open-qms-bot[bot]', 'dearauditor-qms-baseline-bot', 'dearauditor-qms-baseline-sign', 'github-actions[bot]']);
+              const automationBotLogins = new Set(['dearauditor-open-qms-bot[bot]', 'dearauditor-qms-baseline-bot[bot]', 'dearauditor-qms-baseline-sign[bot]', 'github-actions[bot]']);
               const comments = await github.paginate(github.rest.issues.listComments, {
                 owner: context.repo.owner,
                 repo: context.repo.repo,
@@ -219,27 +222,13 @@ jobs:
               issue_number: prNumber,
               per_page: 100,
             });
-            const requestComments = comments
-              .filter((c) => {
-                const body = c.body || '';
-                return body.includes('<!-- signature-native-signature-request -->') || body.includes('<!-- part11-native-signature-request -->');
-              })
-              .sort((a, b) => new Date(a.created_at) - new Date(b.created_at));
-            if (requestComments.length === 0) {
-              core.setFailed(`No Part 11 signature request comment found on PR #${prNumber}.`);
+            const signatureEvidence = require(`${process.env.GITHUB_WORKSPACE}/.github/scripts/signature-evidence.js`);
+            const evidence = signatureEvidence.fromWorkflow(context);
+            const requestContext = evidence.latestRequest(comments);
+            if (!requestContext) {
+              core.setFailed(`No readable signature request from the QMS GitHub App found on PR #${prNumber}.`);
               return;
             }
-
-            const latestRequestBody = requestComments[requestComments.length - 1].body || '';
-            // Trusted default-branch module (checked out above); shared with
-            // 2.4/2.6. Prefers the structured SIGNATURE_REQUEST_CONTEXT_V1
-            // block and accepts both the Markdown (pre-#412) and HTML
-            // (post-#412) human-readable shapes. Unit-tested in
-            // .github/scripts/signature-request-context.test.js. Returns null
-            // when the comment lacks a target hash or meaning, which fails
-            // closed below via the meaning_of_signature check.
-            const { parseSignatureRequestContext } = require(`${process.env.GITHUB_WORKSPACE}/.github/scripts/signature-request-context.js`);
-            const requestContext = parseSignatureRequestContext(latestRequestBody);
             const requestSigners = requestContext?.signers || [];
             const requestMeaning = requestContext?.meaning || '';
             const requestRoles = (requestContext?.roles?.length ? requestContext.roles : null)
@@ -298,10 +287,12 @@ jobs:
             core.setOutput('meaning_of_signature', resolvedMeaning);
             core.setOutput('signer_role', resolvedSignerRole);
             core.setOutput('auth_method', process.env.INPUT_AUTH_METHOD || 'GitHub App workflow dispatch');
-            core.setOutput('request_comment_id', String(requestComments[requestComments.length - 1].id || ''));
-            core.setOutput('request_comment_url', String(requestComments[requestComments.length - 1].html_url || ''));
+            core.setOutput('request_comment_id', String(requestContext.comment.id || ''));
+            core.setOutput('request_comment_url', String(requestContext.comment.html_url || ''));
             core.setOutput('request_roles_csv', requestRoles.join(';'));
         env:
+          QMS_BOT_APP_ID: ${{ secrets.QMS_BOT_APP_ID }}
+          QMS_SIGNATURE_APP_ID: ${{ vars.QMS_SIGNATURE_APP_ID }}
           PR_NUMBER: ${{ steps.siginput.outputs.pr_number }}
           INPUT_MEANING: ${{ steps.siginput.outputs.meaning }}
           INPUT_SIGNER_ROLE: ${{ steps.siginput.outputs.signer_role }}

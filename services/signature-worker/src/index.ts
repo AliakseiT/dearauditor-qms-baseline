@@ -79,6 +79,16 @@ interface GithubUser {
   name?: string | null;
 }
 
+interface IssueComment {
+  id: number;
+  html_url: string;
+  body?: string;
+  created_at?: string;
+  updated_at?: string;
+  user?: { login?: string; type?: string };
+  performed_via_github_app?: { id?: number; client_id?: string } | null;
+}
+
 interface SignatureRequestMeta {
   commentId: number;
   commentUrl: string;
@@ -138,15 +148,6 @@ const PIN_WARNING_SECONDS = 7 * 24 * 60 * 60; // 7 days
 // Cloudflare Workers Web Crypto rejects PBKDF2 iteration counts above 100000.
 const PIN_KDF_ITERATIONS = 100000;
 const PIN_SALT_BYTES = 16;
-const DEFAULT_AUTOMATION_BOT_LOGINS = [
-  "dearauditor-open-qms-bot",
-  "dearauditor-open-qms-bot[bot]",
-  "dearauditor-qms-baseline-bot",
-  "dearauditor-qms-baseline-bot[bot]",
-  "dearauditor-qms-baseline-sign",
-  "dearauditor-qms-baseline-sign[bot]",
-  "github-actions[bot]",
-];
 const DEFAULT_REPO_ALIASES = {
   "aliakseit/qms-lite": "AliakseiT/dearauditor-qms-baseline",
 } as const;
@@ -774,12 +775,7 @@ async function exchangeGithubCode(code: string, env: Env): Promise<string> {
 }
 
 async function resolveLatestRequestComment(repo: string, prNumber: number, token: string, env: Env): Promise<SignatureRequestMeta> {
-  const comments = await githubGet<Array<{ id: number; html_url: string; body?: string; created_at?: string; user?: { login?: string } }>>(
-    `/repos/${repo}/issues/${prNumber}/comments?per_page=100`,
-    token,
-    env
-  );
-  const botLogins = resolveAutomationBotLogins(env);
+  const comments = await listComments(repo, prNumber, token, env);
   const requestMarkers = [
     "<!-- signature-request -->",
     "<!-- signature-native-signature-request -->",
@@ -790,8 +786,7 @@ async function resolveLatestRequestComment(repo: string, prNumber: number, token
   const requestComments = comments
     .filter((c) => {
       const body = c.body || "";
-      const login = String(c.user?.login || "").trim().toLowerCase();
-      return requestMarkers.some((marker) => body.includes(marker)) && botLogins.has(login);
+      return requestMarkers.some((marker) => body.includes(marker)) && isTrustedComment(c, env);
     })
     .sort((a, b) => Date.parse(a.created_at || "") - Date.parse(b.created_at || ""));
   if (requestComments.length === 0) {
@@ -799,6 +794,9 @@ async function resolveLatestRequestComment(repo: string, prNumber: number, token
   }
 
   const latest = requestComments[requestComments.length - 1];
+  if (isEdited(latest)) {
+    throw new Error(`The signature request was edited after it was posted: ${latest.html_url}`);
+  }
   const body = latest.body || "";
   const hiddenMeta = parseHiddenRequestContext(body);
 
@@ -1004,14 +1002,12 @@ async function listMatchingAttestations(
   token: string,
   env: Env
 ): Promise<MatchingAttestation[]> {
-  const comments = await githubGet<Array<{ body?: string; html_url?: string }>>(
-    `/repos/${ctx.repo}/issues/${ctx.pr}/comments?per_page=100`,
-    token,
-    env
-  );
+  const comments = await listComments(ctx.repo, Number.parseInt(ctx.pr, 10), token, env);
 
   const out: MatchingAttestation[] = [];
   for (const c of comments) {
+    // An attestation is never edited, so a changed one is not the signer's.
+    if (!isTrustedComment(c, env) || isEdited(c)) continue;
     const body = c.body || "";
     if (!body.includes("<!-- SIGNATURE_ATTESTATION_V1 -->") && !body.includes("<!-- PART11_ATTESTATION_V1 -->")) continue;
     const match = body.match(/```json\s*([\s\S]*?)```/i);
@@ -1084,38 +1080,34 @@ function assertSignatureCapNotReached(
   // if the residual race becomes a concern.
 }
 
-function resolveAutomationBotLogins(env: Env): Set<string> {
-  const logins = new Set<string>();
-  for (const login of DEFAULT_AUTOMATION_BOT_LOGINS) {
-    addAutomationBotLogin(logins, login);
-  }
-  for (const login of parseAutomationBotLogins(env.QMS_AUTOMATION_BOT_LOGINS || "")) {
-    addAutomationBotLogin(logins, login);
-  }
-  return logins;
+/**
+ * Anyone can comment on a public repository, so only comments of the QMS GitHub
+ * App count: the app this service runs as, or one that is named in
+ * QMS_AUTOMATION_BOT_LOGINS because the workflows use another app.
+ */
+function isTrustedComment(comment: IssueComment, env: Env): boolean {
+  // GitHub also names an app when a person acts through it.
+  if (comment.user?.type !== "Bot") return false;
+  const app = comment.performed_via_github_app;
+  const appId = resolveBotAppId(env).toLowerCase();
+  if (app && [String(app.id || ""), String(app.client_id || "").toLowerCase()].includes(appId)) return true;
+  return parseAutomationBotLogins(env.QMS_AUTOMATION_BOT_LOGINS || "").has(String(comment.user.login || "").toLowerCase());
 }
 
-function parseAutomationBotLogins(raw: string): string[] {
-  return raw
-    .split(/[\s,;]+/)
-    .map((login) => login.trim().replace(/^@+/, "").toLowerCase())
-    .filter(Boolean);
+/** Everyone with write access can edit the app's comments, so an edited one proves nothing. */
+function isEdited(comment: IssueComment): boolean {
+  return comment.updated_at !== comment.created_at;
 }
 
-function addAutomationBotLogin(logins: Set<string>, rawLogin: string): void {
-  const login = rawLogin.trim().replace(/^@+/, "").toLowerCase();
-  if (!login) {
-    return;
-  }
-  logins.add(login);
-  if (login.endsWith("[bot]")) {
-    const appSlug = login.slice(0, -"[bot]".length);
-    if (appSlug) {
-      logins.add(appSlug);
-    }
-    return;
-  }
-  logins.add(`${login}[bot]`);
+/** App logins, always with the "[bot]" ending that no person's login can have. */
+function parseAutomationBotLogins(raw: string): Set<string> {
+  return new Set(
+    raw
+      .split(/[\s,;]+/)
+      .map((login) => login.trim().replace(/^@+/, "").replace(/\[bot\]$/i, "").toLowerCase())
+      .filter(Boolean)
+      .map((slug) => `${slug}[bot]`)
+  );
 }
 
 function resolveBotAppId(env: Env): string {
@@ -1432,6 +1424,19 @@ async function githubGet<T>(path: string, token: string, env: Env): Promise<T> {
     throw new Error(`GitHub API GET ${path} failed (${res.status}): ${text}`);
   }
   return (await res.json()) as T;
+}
+
+async function listComments(repo: string, issueNumber: number, token: string, env: Env): Promise<IssueComment[]> {
+  const comments: IssueComment[] = [];
+  for (let page = 1; ; page += 1) {
+    const batch = await githubGet<IssueComment[]>(
+      `/repos/${repo}/issues/${issueNumber}/comments?per_page=100&page=${page}`,
+      token,
+      env
+    );
+    comments.push(...batch);
+    if (batch.length < 100) return comments;
+  }
 }
 
 async function githubPost<T>(path: string, token: string, payload: unknown, env: Env): Promise<T> {
@@ -1794,6 +1799,19 @@ function classifyError(error: unknown): ErrorPresentation {
       title: "This signing session is no longer valid",
       summary: "The link or in-progress signing session has expired or is no longer accepted.",
       nextSteps: defaultNextSteps,
+      technicalDetails: details,
+    };
+  }
+
+  if (normalized.includes("edited after it was posted")) {
+    return {
+      status: 409,
+      title: "This signature request was changed",
+      summary: "Someone edited the request comment after it was posted, so it cannot be signed. A new request is needed.",
+      nextSteps: [
+        "Ask the QMS administrator to post a new request: run workflow 2.1 for a pull request or 2.7 for a release, or edit and save a training issue.",
+        "Then open the signature link in the new comment.",
+      ],
       technicalDetails: details,
     };
   }

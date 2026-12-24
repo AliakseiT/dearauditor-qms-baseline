@@ -209,23 +209,20 @@ jobs:
               issue_number: prNumber,
               per_page: 100,
             });
-            // Trusted default-branch module (checked out above); shared with
-            // the other signature workflows (2.4/2.5/2.6). Prefers the
-            // structured SIGNATURE_REQUEST_CONTEXT_V1 block and accepts both
-            // the Markdown (pre-#412) and HTML (post-#412) human-readable
-            // shapes. Unit-tested in
-            // .github/scripts/signature-request-context.test.js. Returns null
-            // when the comment lacks a parseable target hash or meaning, so
-            // such comments do not count as a baseline signature request
-            // (fails closed via the check below).
-            const { parseSignatureRequestContext } = require(`${process.env.GITHUB_WORKSPACE}/.github/scripts/signature-request-context.js`);
-            const hasBaselineSignatureRequest = comments.some((comment) => {
-              const body = String(comment.body || '');
-              if (!body.includes('<!-- signature-native-signature-request -->')) return false;
-              return parseSignatureRequestContext(body)?.meaning === 'Approved Baseline Release';
-            });
-            if (!hasBaselineSignatureRequest) {
+            const signatureEvidence = require(`${process.env.GITHUB_WORKSPACE}/.github/scripts/signature-evidence.js`);
+            const evidence = signatureEvidence.fromWorkflow(context);
+            const request = evidence.latestRequest(comments);
+            if (request?.meaning !== 'Approved Baseline Release') {
               core.setFailed(`PR #${prNumber} has signature/complete but no Approved Baseline Release signature request.`);
+              return;
+            }
+            // Anyone who can triage issues can set the label, so check the signatures too.
+            const { signatures, rejected, complete } = evidence.collectSignatures({
+              comments, request, recordNumber: prNumber, hashes: evidence.pullRequestHashes(pr),
+            });
+            signatureEvidence.logRejected(core, rejected);
+            if (!complete) {
+              core.setFailed(`PR #${prNumber} has signature/complete but only ${signatures.length}/${request.requiredSignatures} valid signatures.`);
               return;
             }
 
@@ -236,6 +233,8 @@ jobs:
             core.setOutput('release_note_path', releaseNotePath);
             core.setOutput('target_sha', pr.merge_commit_sha);
         env:
+          QMS_BOT_APP_ID: ${{ secrets.QMS_BOT_APP_ID }}
+          QMS_SIGNATURE_APP_ID: ${{ vars.QMS_SIGNATURE_APP_ID }}
           WORKFLOW_INPUT_PR_NUMBER: ${{ github.event.inputs.pr_number || '' }}
 
       - name: Create QMS release tag
@@ -286,7 +285,8 @@ jobs:
               issue_number: prNumber,
               per_page: 100,
             });
-            const alreadyCommented = comments.some((comment) => String(comment.body || '').includes(marker));
+            const alreadyCommented = comments.some((comment) =>
+              comment.user?.type === 'Bot' && String(comment.body || '').includes(marker));
             if (!alreadyCommented) {
               await github.rest.issues.createComment({
                 owner: context.repo.owner,

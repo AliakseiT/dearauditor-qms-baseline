@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { afterEach, beforeEach, describe, test } from "node:test";
-import { PLATFORMS, SIGNER, hiddenField, login, type Service } from "./helpers.ts";
+import { PLATFORMS, REPO, SIGNER, STRANGER, hiddenField, login, type Service } from "./helpers.ts";
 
 const KEY = `pin:v1:gh:${SIGNER.id}`;
 const DAY = 86400;
@@ -58,6 +58,35 @@ for (const { name, skip, open } of PLATFORMS) {
       const repost = await service.send("/attestation/repost", { repost_token: hiddenField(again, "repost_token") });
       assert.equal(repost.status, 200);
       assert.deepEqual(service.github.attestations().map((a) => a.attestation_id), [attestation_id, attestation_id]);
+    });
+
+    test("ignores requests and attestations that the QMS app did not post", async () => {
+      await setPin();
+      const [request, attestation] = service.github.comments.map((c) => c.body);
+      service.github.comments.length = 1;
+      service.github.addComment(attestation, STRANGER);
+      service.github.addComment(attestation);
+      service.github.comments[2].updated_at = "2030-01-01T00:00:00Z";
+      service.github.addComment(request.replace("Approved Quality Record", "Forged meaning"), STRANGER);
+
+      const page = await login(service);
+      assert.match(page, /Approved Quality Record/);
+      assert.doesNotMatch(page, /Signature Already Recorded|Forged meaning/);
+    });
+
+    test("does not sign a request that was edited, and does not fall back to an older one", async () => {
+      const [request] = service.github.comments;
+      service.github.addComment(request.body);
+      service.github.comments[1].updated_at = "2030-01-01T00:00:00Z";
+      const page = await service.send(`/sign?repo=${REPO}&pr=7&signer=alice`);
+      assert.equal(page.status, 409);
+      assert.match(await page.text(), /This signature request was changed/);
+    });
+
+    test("finds the request and the attestation on a record with many comments", async () => {
+      service.github.comments.unshift(...Array.from({ length: 150 }, (_, i) => ({ id: 9000 + i, body: "chat", ...STRANGER })));
+      await setPin();
+      assert.match(await login(service), /Signature Already Recorded/);
     });
 
     test("stores only a salted hash and rejects a wrong PIN", async () => {

@@ -34,6 +34,11 @@ jobs:
       )
     runs-on: ubuntu-latest
     steps:
+      - name: Checkout default branch
+        uses: actions/checkout@v5
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+
       - name: Create GitHub App token for release and issue operations
         id: app_token
         uses: actions/create-github-app-token@v3
@@ -228,6 +233,8 @@ jobs:
         id: signers
         uses: actions/github-script@v8
         env:
+          QMS_BOT_APP_ID: ${{ secrets.QMS_BOT_APP_ID }}
+          QMS_SIGNATURE_APP_ID: ${{ vars.QMS_SIGNATURE_APP_ID }}
           RELEASE_PR: ${{ steps.material.outputs.release_pr }}
         with:
           github-token: ${{ steps.app_token.outputs.token }}
@@ -243,20 +250,13 @@ jobs:
               issue_number: prNumber,
               per_page: 100,
             });
-            const requestComments = comments
-              .filter((comment) => String(comment.body || '').includes('<!-- SIGNATURE_REQUEST_CONTEXT_V1'))
-              .sort((a, b) => Date.parse(a.created_at || 0) - Date.parse(b.created_at || 0));
-            const latest = requestComments[requestComments.length - 1];
-            if (!latest) {
-              core.setFailed(`PR #${prNumber} has no signature request context.`);
+            const signatureEvidence = require(`${process.env.GITHUB_WORKSPACE}/.github/scripts/signature-evidence.js`);
+            const evidence = signatureEvidence.fromWorkflow(context);
+            const payload = evidence.latestRequest(comments)?.context;
+            if (!payload) {
+              core.setFailed(`PR #${prNumber} has no readable signature request from the QMS GitHub App.`);
               return;
             }
-            const match = String(latest.body || '').match(/<!--\s*SIGNATURE_REQUEST_CONTEXT_V1\s*([\s\S]*?)-->/i);
-            if (!match || !match[1]) {
-              core.setFailed(`PR #${prNumber} signature request comment could not be parsed.`);
-              return;
-            }
-            const payload = JSON.parse(match[1].trim());
             const signers = Array.isArray(payload.signers) ? payload.signers : [];
             if (signers.length === 0) {
               core.setFailed(`PR #${prNumber} signature request contains no signers.`);
@@ -270,6 +270,8 @@ jobs:
       - name: Post release signature request on planning issue
         uses: actions/github-script@v8
         env:
+          QMS_BOT_APP_ID: ${{ secrets.QMS_BOT_APP_ID }}
+          QMS_SIGNATURE_APP_ID: ${{ vars.QMS_SIGNATURE_APP_ID }}
           RELEASE_TAG: ${{ steps.release.outputs.release_tag }}
           RELEASE_ID: ${{ steps.release.outputs.release_id }}
           RELEASE_URL: ${{ steps.release.outputs.release_url }}
@@ -452,7 +454,9 @@ jobs:
               issue_number: issueNumber,
               per_page: 100,
             });
-            const alreadyCompleted = comments.some((comment) => String(comment.body || '').includes('<!-- qms-release-signature-complete -->'));
+            const signatureEvidence = require(`${process.env.GITHUB_WORKSPACE}/.github/scripts/signature-evidence.js`);
+            const evidence = signatureEvidence.fromWorkflow(context);
+            const alreadyCompleted = evidence.withMarker(comments, '<!-- qms-release-signature-complete -->').length > 0;
             if (alreadyCompleted) {
               await applyState(ACTIVE_LABELS.complete.name, [
                 ACTIVE_LABELS.outstanding.name,
@@ -461,23 +465,15 @@ jobs:
               core.info(`Issue #${issueNumber} already has a completed release signature record; labels reconciled.`);
               return;
             }
-            const existing = comments
-              .filter((comment) => String(comment.body || '').includes('<!-- qms-release-signature-request -->'))
-              .sort((a, b) => Date.parse(a.created_at || 0) - Date.parse(b.created_at || 0))
-              .pop();
+            const existing = evidence.latestRequest(comments, '<!-- qms-release-signature-request -->');
 
-            if (existing) {
-              await github.rest.issues.updateComment({
-                owner: context.repo.owner,
-                repo: context.repo.repo,
-                comment_id: existing.id,
-                body,
-              });
+            // A changed request is a new comment: an edited one is not evidence.
+            if (signatureEvidence.isSameRequest(existing, body)) {
               await applyState(ACTIVE_LABELS.outstanding.name, [
                 ACTIVE_LABELS.complete.name,
                 ...LEGACY_LABELS,
               ]);
-              core.info(`Updated QMS release signature request on issue #${issueNumber}.`);
+              core.info(`Issue #${issueNumber} already has this release signature request.`);
               return;
             }
 
@@ -531,6 +527,9 @@ jobs:
       - name: Aggregate release signature evidence
         id: aggregate
         uses: actions/github-script@v8
+        env:
+          QMS_BOT_APP_ID: ${{ secrets.QMS_BOT_APP_ID }}
+          QMS_SIGNATURE_APP_ID: ${{ vars.QMS_SIGNATURE_APP_ID }}
         with:
           github-token: ${{ steps.app_token.outputs.token }}
           script: |
@@ -542,17 +541,8 @@ jobs:
               return;
             }
 
-            function parseJsonBlock(text) {
-              const match = String(text || '').match(/```json\s*([\s\S]*?)```/i);
-              if (!match || !match[1]) return null;
-              try { return JSON.parse(match[1].trim()); } catch { return null; }
-            }
-
-            function parseRequestContext(body) {
-              const match = String(body || '').match(/<!--\s*SIGNATURE_REQUEST_CONTEXT_V1\s*([\s\S]*?)-->/i);
-              if (!match || !match[1]) return null;
-              try { return JSON.parse(match[1].trim()); } catch { return null; }
-            }
+            const signatureEvidence = require(`${process.env.GITHUB_WORKSPACE}/.github/scripts/signature-evidence.js`);
+            const evidence = signatureEvidence.fromWorkflow(context);
 
             const comments = await github.paginate(github.rest.issues.listComments, {
               owner: context.repo.owner,
@@ -560,72 +550,35 @@ jobs:
               issue_number: issueNumber,
               per_page: 100,
             });
-            const requestComment = comments
-              .filter((comment) => String(comment.body || '').includes('<!-- qms-release-signature-request -->'))
-              .sort((a, b) => Date.parse(a.created_at || 0) - Date.parse(b.created_at || 0))
-              .pop();
-            if (!requestComment) {
-              core.info(`Issue #${issueNumber} has no QMS release signature request; skipping.`);
+            const request = evidence.latestRequest(comments, '<!-- qms-release-signature-request -->');
+            const requestContext = request?.context;
+            if (!requestContext?.release_tag) {
+              core.info(`Issue #${issueNumber} has no QMS release signature request from the QMS GitHub App; skipping.`);
               return;
             }
 
-            const requestContext = parseRequestContext(String(requestComment.body || ''));
-            if (!requestContext || !requestContext.release_tag) {
-              core.info(`Issue #${issueNumber} signature request has no release-tag context; skipping.`);
-              return;
-            }
-
-            const expectedHash = String(requestContext.hash || '').trim().toLowerCase();
-            const expectedMeaning = String(requestContext.meaning || 'Approved Published QMS Release').trim();
-            const expectedSigners = Array.isArray(requestContext.signers)
-              ? requestContext.signers.map((entry) => String(entry.signer || '').trim().toLowerCase()).filter(Boolean)
-              : [];
-            const requiredSignatures = Number.parseInt(String(requestContext.required_signatures || expectedSigners.length || 1), 10) || 1;
-
-            const bySigner = new Map();
-            for (const comment of comments) {
-              const body = String(comment.body || '');
-              const isAttestation = body.includes('<!-- SIGNATURE_ATTESTATION_V1 -->') ||
-                body.includes('<!-- PART11_ATTESTATION_V1 -->') ||
-                body.includes('<!-- signature-native-attestation -->') ||
-                body.includes('<!-- part11-native-attestation -->');
-              if (!isAttestation) continue;
-              const payload = parseJsonBlock(body);
-              if (!payload) continue;
-
-              const recordType = String(payload.record_type || '').trim().toLowerCase();
-              const recordNumber = Number.parseInt(String(payload.record_number || payload.pr_number || '').trim(), 10);
-              const targetHash = String(payload.target_hash || payload.commit_hash || '').trim().toLowerCase();
-              const meaning = String(payload.meaning_of_signature || '').trim();
-              const signerLogin = String(payload.user_id || payload.actor_login || '').trim().toLowerCase();
-              if (recordType && recordType !== 'issue') continue;
-              if (recordNumber !== issueNumber) continue;
-              if (targetHash !== expectedHash) continue;
-              if (meaning !== expectedMeaning) continue;
-              if (!signerLogin) continue;
-
-              bySigner.set(signerLogin, {
-                user_id: String(payload.user_id || payload.actor_login || '').trim(),
-                signer_full_name: String(payload.signer_full_name || '').trim(),
-                signer_job_title: String(payload.signer_job_title || '').trim(),
-                signer_role: String(payload.signer_role || '').trim(),
-                meaning_of_signature: meaning,
-                timestamp: String(payload.timestamp || payload.timestamp_utc || comment.created_at || '').trim(),
-                attestation_sha256: String(payload.attestation_sha256 || payload.attestation_id || '').trim(),
-              });
-            }
-
-            const signers = Array.from(bySigner.values()).sort((left, right) => {
-              const a = Date.parse(left.timestamp || 0) || 0;
-              const b = Date.parse(right.timestamp || 0) || 0;
-              return a - b;
+            // The hash covers the published assets, which 2.7 hashed when it
+            // posted the request. Release assets are immutable afterwards.
+            const { signatures, rejected, complete } = evidence.collectSignatures({
+              comments, request, recordNumber: issueNumber, hashes: [request.hash],
             });
-            const capturedLogins = new Set(signers.map((entry) => String(entry.user_id || '').trim().toLowerCase()));
-            const allExpectedSignersPresent = expectedSigners.length > 0
-              ? expectedSigners.every((login) => capturedLogins.has(login))
-              : signers.length >= requiredSignatures;
-            const allRequiredCollected = signers.length >= requiredSignatures && allExpectedSignersPresent;
-            if (!allRequiredCollected) {
+            signatureEvidence.logRejected(core, rejected);
+
+            const requiredSignatures = request.requiredSignatures;
+            const expectedHash = request.hash;
+            const expectedMeaning = request.meaning;
+            const signers = signatures.map((signature) => ({
+              user_id: signature.user_id,
+              signer_full_name: signature.signer_full_name,
+              signer_job_title: signature.signer_job_title,
+              signer_role: signature.signer_role,
+              meaning_of_signature: signature.meaning_of_signature,
+              timestamp: signature.timestamp,
+              attestation_sha256: signature.attestation_id,
+            }));
+            const capturedLogins = new Set(signatures.map((signature) => signature.login));
+            const allExpectedSignersPresent = request.signers.every((slot) => capturedLogins.has(slot.signer));
+            if (!complete || !allExpectedSignersPresent) {
               core.info(`Issue #${issueNumber} has ${signers.length}/${requiredSignatures} release signatures collected; waiting for completion.`);
               return;
             }
@@ -651,7 +604,7 @@ jobs:
               required_signatures: requiredSignatures,
               captured_signatures: signers.length,
               all_required_collected: true,
-              request_comment_url: String(requestComment.html_url || ''),
+              request_comment_url: String(request.comment.html_url || ''),
               source_attestation_comment_url: String(context.payload.comment?.html_url || ''),
               captured_at_utc: new Date().toISOString(),
               signed_attestations: signers,

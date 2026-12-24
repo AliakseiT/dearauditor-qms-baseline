@@ -13,6 +13,9 @@ export const HASH = "a".repeat(64);
 export const REPO = "acme/qms";
 export const SIGNER = { login: "alice", id: 4242 };
 
+const APP_AUTHOR = { user: { login: "acme-qms-bot[bot]", type: "Bot" }, performed_via_github_app: { id: 1, client_id: "Iv23test" } };
+export const STRANGER = { user: { login: "mallory", type: "User" }, performed_via_github_app: null };
+
 const { privateKey } = generateKeyPairSync("rsa", { modulusLength: 2048 });
 
 type Vars = Omit<Env, "PIN_KV">;
@@ -34,10 +37,10 @@ export function makeVars(overrides: Partial<Vars> = {}): Vars {
 /** In-memory GitHub. Every outbound request the service makes must match a route here. */
 export class FakeGithub {
   oauthUser: { login: string; id: number } = { ...SIGNER };
-  comments: Array<{ id: number; html_url: string; body: string; created_at: string; user: { login: string } }> = [];
+  comments: Array<Record<string, any> & { body: string }> = [];
 
   constructor() {
-    this.addComment("github-actions[bot]", [
+    this.addComment([
       "<!-- signature-native-signature-request -->",
       "<!-- SIGNATURE_REQUEST_CONTEXT_V1",
       JSON.stringify({
@@ -53,11 +56,12 @@ export class FakeGithub {
     ].join("\n"));
   }
 
-  addComment(login: string, body: string) {
+  /** Comments as the QMS app unless `author` says otherwise. */
+  addComment(body: string, author: Record<string, unknown> = APP_AUTHOR) {
     const id = this.comments.length + 1;
+    const time = new Date(id * 1000).toISOString();
     this.comments.push({
-      id, body, html_url: `https://github.com/${REPO}/issues/7#${id}`,
-      created_at: new Date(id * 1000).toISOString(), user: { login },
+      id, body, html_url: `https://github.com/${REPO}/issues/7#${id}`, created_at: time, updated_at: time, ...author,
     });
   }
 
@@ -84,8 +88,11 @@ export class FakeGithub {
       return Response.json({ encoding: "base64", content: Buffer.from(JSON.stringify(registry)).toString("base64") });
     }
     if (api.startsWith(`/repos/${REPO}/issues/7/comments`)) {
-      if (request.method === "GET") return Response.json(this.comments);
-      this.addComment("dearauditor-qms-baseline-bot[bot]", ((await request.json()) as { body: string }).body);
+      if (request.method === "GET") {
+        const page = Number(new URL(request.url).searchParams.get("page") || 1);
+        return Response.json(this.comments.slice((page - 1) * 100, page * 100));
+      }
+      this.addComment(((await request.json()) as { body: string }).body);
       return Response.json({ id: this.comments.length });
     }
     throw new Error(`Unexpected outbound request: ${request.method} ${request.url}`);
