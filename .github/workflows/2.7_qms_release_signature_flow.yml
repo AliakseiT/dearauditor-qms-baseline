@@ -427,7 +427,7 @@ jobs:
               'How to sign:',
               '1. Open the link next to your GitHub username below.',
               '2. Sign in with that same GitHub account.',
-              '3. Confirm with your QMS PIN.',
+              '3. Confirm with your signature PIN or passkey.',
               '',
               ...links,
               '',
