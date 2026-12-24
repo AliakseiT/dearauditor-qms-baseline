@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { afterEach, beforeEach, describe, test } from "node:test";
-import { PLATFORMS, REPO, SIGNER, STRANGER, hiddenField, login, type Service } from "./helpers.ts";
+import { HASH, PLATFORMS, REPO, SIGNER, STRANGER, hiddenField, login, type Service } from "./helpers.ts";
 
 const KEY = `pin:v1:gh:${SIGNER.id}`;
 const DAY = 86400;
@@ -31,13 +31,14 @@ for (const { name, skip, open } of PLATFORMS) {
       assert.ok(request_comment_url);
       // The PIN attestation is validated evidence output: any change here needs revalidation.
       assert.deepEqual(stable, {
-        version: "PART11-CF-WORKER-V2",
+        version: "PART11-CF-WORKER-V3",
+        service_version: "2026-01-01-test",
         mode: "cloudflare_worker_github_oauth_pin",
         repository: "acme/qms",
         record_type: "pull_request",
         record_number: 7,
         pr_number: 7,
-        target_hash: "a".repeat(64),
+        target_hash: HASH,
         target_hash_scope: "signature_scope",
         meaning_of_signature: "Approved Quality Record",
         signer_role: "Quality Assurance Lead",
@@ -51,7 +52,7 @@ for (const { name, skip, open } of PLATFORMS) {
         auth_method: "GitHub OAuth App (identity) + QMS PIN",
         pin_verified: true,
         pin_expiring_soon: false,
-        linked_to_record: { type: "pull_request", number: 7, repo: "acme/qms", hash: "a".repeat(64) },
+        linked_to_record: { type: "pull_request", number: 7, repo: "acme/qms", hash: HASH },
       });
 
       const again = await login(service);

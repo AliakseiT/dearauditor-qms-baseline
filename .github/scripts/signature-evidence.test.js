@@ -3,13 +3,16 @@
 // Run: node --test '.github/scripts/*.test.js'
 const assert = require('node:assert/strict');
 const { describe, test } = require('node:test');
-const { createEvidence, sha256 } = require('./signature-evidence.js');
-const { APP_ID, MEANING, REPO, attestation, comment, mergedPr, request } = require('./signature-fixtures.js');
+const { ACCEPTED, REJECTED } = require('./signature-cases.js');
+const { createEvidence, sha256, toEvidenceEntry } = require('./signature-evidence.js');
+const { APP_ID, REPO, attestation, mergedPr, request, signingKey } = require('./signature-fixtures.js');
 
 const PR = mergedPr();
 
-function collect(comments, { pr = PR, trust } = {}) {
-  const evidence = createEvidence({ repository: REPO, appIds: [APP_ID], trust });
+const stranger = { user: { login: 'mallory', type: 'User' }, performed_via_github_app: null };
+
+function collect(comments, { pr = PR, trust, accounts } = {}) {
+  const evidence = createEvidence({ repository: REPO, appIds: [APP_ID], trust, accounts });
   const latest = evidence.latestRequest(comments);
   if (!latest) return null;
   const result = evidence.collectSignatures({
@@ -19,6 +22,20 @@ function collect(comments, { pr = PR, trust } = {}) {
 }
 
 describe('genuine evidence', () => {
+  for (const { name, comments, trust, accounts } of ACCEPTED) {
+    test(name, () => assert.deepEqual(collect(comments, { trust, accounts }).logins, ['alice']));
+  }
+
+  test('publishes the evidence as it was signed', () => {
+    const key = signingKey();
+    const { signatures } = collect([request(), attestation({ auth_method: 'PIN' }, {}, key)], { trust: { signing_keys: [key.entry] } });
+    const entry = toEvidenceEntry(signatures[0]);
+    assert.equal(entry.attestation_payload.actor_id, 4242);
+    assert.equal(entry.auth_method, 'PIN');
+    assert.equal(entry.service_signature.kid, key.kid);
+    assert.deepEqual(JSON.parse(Buffer.from(entry.service_signature.jws.split('.')[1], 'base64url')), entry.attestation_payload);
+  });
+
   test('accepts signatures posted by the app, by numeric ID or client ID', () => {
     const comments = [request(), attestation({ user_id: 'Alice' }), attestation({ user_id: 'bob', signer_role: 'Management Representative' })];
     assert.deepEqual(collect(comments).logins, ['alice', 'bob']);
@@ -41,27 +58,20 @@ describe('genuine evidence', () => {
 });
 
 describe('evidence that must be rejected', () => {
-  const stranger = { user: { login: 'mallory', type: 'User' }, performed_via_github_app: null };
-  const cases = {
-    'a comment by a stranger': [attestation({}, stranger), /not posted by the QMS GitHub App/],
-    'a comment by another app': [attestation({}, { performed_via_github_app: { id: 15368, slug: 'github-actions' } }), /not posted by/],
-    'a person acting through the app': [attestation({}, { user: { login: 'mallory', type: 'User' } }), /not posted by/],
-    'an edited comment': [attestation({}, { updated_at: '2026-01-02T00:00:00Z' }), /edited after posting/],
-    'a hash other than requested': [attestation({ target_hash: 'f'.repeat(64) }), /different hash/],
-    'another record': [attestation({ record_number: 8 }), /another record/],
-    'another repository': [attestation({ repository: 'acme/other' }), /another repository/],
-    'another meaning': [attestation({ meaning_of_signature: 'Reviewed' }), /different meaning/],
-    'a signer who was not asked': [attestation({ user_id: 'carol' }), /not requested/],
-    'a signer in another role': [attestation({ signer_role: 'Management Representative' }), /not requested/],
-    'broken JSON': [comment('<!-- SIGNATURE_ATTESTATION_V1 -->\n```json\n{oops\n```'), /no readable/],
-  };
-  for (const [name, [bad, reason]] of Object.entries(cases)) {
+  for (const { name, comments, trust, accounts, reason } of REJECTED) {
     test(name, () => {
-      const result = collect([request(), bad]);
+      const result = collect(comments, { trust, accounts });
       assert.deepEqual(result.logins, []);
       assert.match(result.rejected[0].reason, reason);
     });
   }
+
+  test('all evidence while a listed key is malformed', () => {
+    const { entry } = signingKey();
+    for (const broken of [{ ...entry, kid: 'x' }, { ...entry, public_key_pem: 'x' }, { ...entry, valid_from: '' }, { ...entry, valid_until: entry.valid_from }]) {
+      assert.throws(() => collect([request()], { trust: { signing_keys: [broken] } }), /signing key 1 is not valid/);
+    }
+  });
 
   test('a request by a stranger, even when it is the latest', () => {
     assert.equal(collect([request({}, stranger)]), null);

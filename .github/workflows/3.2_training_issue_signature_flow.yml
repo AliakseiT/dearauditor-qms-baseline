@@ -461,7 +461,7 @@ jobs:
                 source_attestation_comment_url: selectedCommentUrl,
                 part11_target_hash: targetHash,
                 captured_at_utc: new Date().toISOString(),
-                signed_attestations: [selected],
+                signed_attestations: [{ ...selected, ...signatureEvidence.toEvidenceEntry(signature) }],
               };
               const bundleJson = `${JSON.stringify(bundle, null, 2)}\n`;
 

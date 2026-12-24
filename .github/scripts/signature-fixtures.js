@@ -10,6 +10,22 @@ const MEANING = 'Approved Quality Record';
 const HASH = crypto.createHash('sha256').update(`${REPO}:${MERGE_SHA}`).digest('hex');
 let nextId = 1000;
 
+/** A signing key of the service, with its entry for the trust file. */
+function signingKey(validFrom = '2025-12-01T00:00:00Z', validUntil) {
+  const { privateKey, publicKey } = crypto.generateKeyPairSync('ec', { namedCurve: 'P-256' });
+  const kid = crypto.createHash('sha256').update(publicKey.export({ type: 'spki', format: 'der' })).digest('base64url');
+  return {
+    kid, privateKey,
+    entry: { kid, public_key_pem: publicKey.export({ type: 'spki', format: 'pem' }), valid_from: validFrom, ...(validUntil && { valid_until: validUntil }) },
+  };
+}
+
+function jws({ kid, privateKey }, text, header = {}) {
+  const encode = (value) => Buffer.from(value).toString('base64url');
+  const input = `${encode(JSON.stringify({ alg: 'ES256', typ: 'qms-attestation+jws', kid, ...header }))}.${encode(text)}`;
+  return `${input}.${crypto.sign('sha256', Buffer.from(input), { key: privateKey, dsaEncoding: 'ieee-p1363' }).toString('base64url')}`;
+}
+
 function comment(body, overrides = {}) {
   const id = nextId++;
   const time = new Date(Date.UTC(2026, 0, 1) + id * 1000).toISOString();
@@ -40,12 +56,15 @@ function request(context = {}, overrides = {}, marker = '') {
   ].join('\n'), overrides);
 }
 
-function attestation(payload = {}, overrides = {}) {
-  return comment(`<!-- SIGNATURE_ATTESTATION_V1 -->\n\`\`\`json\n${JSON.stringify({
+/** An attestation comment, signed by the service if `key` is given. */
+function attestation(payload = {}, overrides = {}, key = null, header = {}) {
+  const text = JSON.stringify({
     repository: REPO, record_number: 7, target_hash: HASH, meaning_of_signature: MEANING,
     signer_role: 'Quality Assurance Lead', signer_full_name: 'Alice Example', user_id: 'alice', actor_id: 4242,
     timestamp: '2026-01-01T00:00:00Z', attestation_id: 'ab'.repeat(16), ...payload,
-  }, null, 2)}\n\`\`\``, overrides);
+  }, null, 2);
+  const signature = key ? `\n<!-- SIGNATURE_JWS_V1\n${jws(key, text, header)}\n-->` : '';
+  return comment(`<!-- SIGNATURE_ATTESTATION_V1 -->\n\`\`\`json\n${text}\n\`\`\`${signature}`, overrides);
 }
 
 function mergedPr(overrides = {}) {
@@ -58,4 +77,4 @@ function mergedPr(overrides = {}) {
   };
 }
 
-module.exports = { APP_ID, HASH, MEANING, MERGE_SHA, REPO, attestation, comment, mergedPr, request };
+module.exports = { APP_ID, HASH, MEANING, MERGE_SHA, REPO, attestation, comment, jws, mergedPr, request, signingKey };

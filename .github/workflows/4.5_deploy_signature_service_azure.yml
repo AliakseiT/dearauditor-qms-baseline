@@ -96,6 +96,7 @@ jobs:
             "QMS_BOT_APP_PRIVATE_KEY=secretref:app-private-key"
             "SIGNATURE_STATE_SECRET=secretref:state-secret"
             "PIN_PEPPER=secretref:pin-pepper"
+            "ATTESTATION_SIGNING_KEY=secretref:attestation-key"
           )
           [[ -z "$REPO_ALIASES_JSON" ]] || settings+=("REPO_ALIASES_JSON=${REPO_ALIASES_JSON}")
           [[ -z "$QMS_AUTOMATION_BOT_LOGINS" ]] || settings+=("QMS_AUTOMATION_BOT_LOGINS=${QMS_AUTOMATION_BOT_LOGINS}")

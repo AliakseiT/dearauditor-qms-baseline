@@ -388,14 +388,9 @@ jobs:
                 if (!allowedSignerSet.has(signature.login)) continue;
                 const profile = resolveSignerProfile(signature.login, signature.signer_full_name, signature.signer_job_title);
                 bySigner.set(signature.login, {
-                  user_id: signature.user_id,
-                  actor_id: signature.actor_id,
+                  ...signatureEvidence.toEvidenceEntry(signature),
                   signer_full_name: profile.fullName || signature.user_id,
                   signer_job_title: profile.jobTitle || '',
-                  signer_role: signature.signer_role,
-                  meaning_of_signature: signature.meaning_of_signature,
-                  timestamp: signature.timestamp,
-                  attestation_sha256: signature.attestation_id,
                 });
               }
 
