@@ -42,6 +42,7 @@ Worker secrets:
 - `QMS_BOT_APP_INSTALLATION_ID` (optional)
 - `SIGNATURE_STATE_SECRET`
 - `PIN_PEPPER`
+- `ATTESTATION_SIGNING_KEY` (optional; signs attestations, see [`README.md`](./README.md#signing-key))
 
 KV binding in `wrangler.toml`:
 

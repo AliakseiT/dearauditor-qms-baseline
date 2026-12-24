@@ -20,11 +20,13 @@ On Cloudflare, Google Cloud, and AWS the provider patches the runtime. On Azure 
 - Expires a PIN 60 days after it is set. The service enforces this on every read; the store TTL only cleans up.
 - Returns `pin_expiring_soon` when less than 7 days remain.
 - Validates signer eligibility against the latest PR signature request comment.
-- Posts immutable attestation comment back to the PR (`<!-- SIGNATURE_ATTESTATION_V1 -->`).
+- Works out the record hash from GitHub's own data, and signs only if it is the hash in the request.
+- Posts the attestation as a comment on the record (`<!-- SIGNATURE_ATTESTATION_V1 -->`), signed with the service's own key (see [Signing Key](#signing-key)).
 
 ## Endpoints
 
 - `GET /healthz` (also `GET /health`, because Cloud Run reserves paths ending in `z`)
+- `GET /.well-known/signature-keys.json` (the public signing key)
 - `GET /sign`
 - `POST /auth/start`
 - `GET /auth/callback`
@@ -54,6 +56,7 @@ On Cloudflare, Google Cloud, and AWS the provider patches the runtime. On Azure 
 - `QMS_BOT_APP_INSTALLATION_ID` (optional; the worker can resolve the installation automatically when omitted)
 - `SIGNATURE_STATE_SECRET`
 - `PIN_PEPPER` (server-side pepper for PIN KDF)
+- `ATTESTATION_SIGNING_KEY` (optional; see [Signing Key](#signing-key))
 
 ### KV Binding
 
@@ -71,6 +74,43 @@ The committed `wrangler.toml` uses neutral placeholder values. Replace them befo
 The service reads only comments that its own GitHub App (`QMS_BOT_APP_ID`) posted. `QMS_AUTOMATION_BOT_LOGINS` is only needed when the QMS workflows run under a different GitHub App than the service. List the name of that app, with or without `[bot]`.
 
 The Worker script name defaults to `signature-worker`, but adopters can override it with `SIGNATURE_WORKER_NAME` in `.env.local`, the bootstrap script's `--worker-name` flag, or the repository variable `SIGNATURE_WORKER_NAME`. This matters if you are temporarily exposing the service on `workers.dev`, because the public URL format is `<worker-name>.<account-subdomain>.workers.dev`.
+
+## Signing Key
+
+Without a signing key, an attestation is genuine if the QMS GitHub App posted it and nobody edited it. Everyone who can use the app's private key, such as a workflow, could post one. With a signing key, only this service can.
+
+`ATTESTATION_SIGNING_KEY` is a P-256 private key. The service signs each attestation with it, as a JWS (ES256) in the same comment. The workflows check the signature against the public key in `matrices/signature_trust.json`.
+
+**Turn it on:**
+
+1. Create the key on one line. Keep it only in the secret store of the hosting platform, never in GitHub:
+
+   ```bash
+   openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:P-256 | awk '{printf "%s\\n", $0}'
+   ```
+
+   In `.env.local`, put double quotes around the value.
+2. Set `ATTESTATION_SIGNING_KEY` on the platform and deploy. The service now signs. The workflows do not require it yet.
+3. Open `https://<your address>/.well-known/signature-keys.json`, and add the key to `matrices/signature_trust.json` in a pull request:
+
+   ```json
+   {
+     "schema_version": 1,
+     "repositories": {
+       "owner/repo": {
+         "signing_keys": [
+           { "kid": "...", "public_key_pem": "...", "valid_from": "2027-01-01T00:00:00Z" }
+         ]
+       }
+     }
+   }
+   ```
+
+   Use a `valid_from` after the merge. From then on, attestations without a valid signature do not count, and the service refuses to sign without a listed key. Earlier attestations stay valid.
+
+**Replace a key:** add the new entry with its `valid_from` first, and give the old one a `valid_until`. Then change the secret and deploy between the two times. Never delete an old entry: it proves the signatures made with it. If a key leaked, set `valid_until` to the last moment you trust it.
+
+**Check a published signature:** `node tools/verify_signed_attestation.mjs signed_attestation.json` checks the signatures in a downloaded release file, without this service and without GitHub.
 
 ## Setup After GitHub Login
 
@@ -108,7 +148,7 @@ A passkey attestation differs from a PIN attestation in these fields:
 | `auth_method` | `GitHub OAuth App (identity) + QMS passkey (WebAuthn, device user verification)` |
 | `pin_verified` | `false` |
 | `pin_set_at`, `pin_expiring_soon` | Not present |
-| `passkey` | `user_verified`, `credential_id_sha256`, `credential_device_type`, `credential_backed_up`, `credential_enrolled_at`, `rp_id` |
+| `passkey` | `user_verified`, `credential_id_sha256`, `credential_device_type`, `credential_backed_up`, `credential_enrolled_at`, `rp_id`, and `assertion`: the statement that the device signed, its signature, and its public key |
 
 `credential_backed_up: true` means the passkey syncs through the signer's account, such as iCloud Keychain, and works on their other devices.
 
@@ -133,6 +173,7 @@ Use a standard GitHub OAuth App (not a GitHub App installation flow). In adopter
 - Authorization callback URL: `https://sign.qms.dearauditor.ch/auth/callback`
 - OAuth scope requested by worker: `read:user`
 - Signer full legal name is resolved from `matrices/signer_registry.json` (no manual name entry in UI).
+- Give each signer a `github_id` there (`gh api users/<login> --jq .id`). If someone gives up a login and another person registers it, that person cannot sign.
 
 ## GitHub App Access
 
@@ -185,7 +226,7 @@ The deployed service uses only what the platform provides: `fetch`, Web Crypto, 
 2. An entry in `STORES` in `test/stores.ts`, so the storage and ceremony tests run against it.
 3. A deploy workflow. `Dockerfile` runs anywhere; `Dockerfile.gcp` holds only the application, for Cloud Run's managed base image.
 
-The attestation fields `version: "PART11-CF-WORKER-V2"` and `mode: "cloudflare_worker_github_oauth_pin"` are the same on every platform. They identify the validated evidence format, not the host.
+The attestation fields `version: "PART11-CF-WORKER-V3"` and `mode: "cloudflare_worker_github_oauth_pin"` are the same on every platform. They identify the validated evidence format, not the host.
 
 ## Hosted Option
 

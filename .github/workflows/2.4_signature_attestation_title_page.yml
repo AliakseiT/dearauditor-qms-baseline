@@ -96,15 +96,7 @@ jobs:
             const requiredSignatures = request.requiredSignatures;
             const expectedHash = request.hash;
             const expectedMeaning = request.meaning;
-            const signers = signatures.map((signature) => ({
-              user_id: signature.user_id,
-              signer_full_name: signature.signer_full_name,
-              signer_job_title: signature.signer_job_title,
-              signer_role: signature.signer_role,
-              meaning_of_signature: signature.meaning_of_signature,
-              timestamp: signature.timestamp,
-              attestation_sha256: signature.attestation_id,
-            }));
+            const signers = signatures.map(signatureEvidence.toEvidenceEntry);
 
             const capturedSignatures = signers.length;
             // A person who authored the PR always signs. Bot authors are never asked to.

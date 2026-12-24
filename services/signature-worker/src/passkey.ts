@@ -46,15 +46,24 @@ export interface PasskeyEvidence {
   credential_backed_up: boolean;
   credential_enrolled_at: string;
   rp_id: string;
+  /** Lets anyone check the device's signature later. tools/verify_signed_attestation.mjs does. */
+  assertion: {
+    statement: string;
+    client_data_json: string;
+    authenticator_data: string;
+    signature: string;
+    public_key: string;
+    algorithm: number;
+  };
 }
 
 /**
  * Passkeys of GitHub users, bound to the public origin of the service.
  *
- * Challenges are stateless: each one is a hash of the signed session token it
- * was issued for. The token already carries the signer, record hash, meaning,
- * role, nonce, and expiry, so an assertion is only valid for that signature.
- * The purpose prefix keeps enrolment and signing challenges apart.
+ * Challenges are stateless. To sign, the device signs the hash of a statement
+ * with the signer, record hash, meaning, role, and a nonce, so an assertion is
+ * only valid for that signature. To enrol, the challenge is a hash of the
+ * session token.
  *
  * User verification proves that the device checked its owner. The device does
  * not say whether it used a face, a finger, or the device passcode.
@@ -74,23 +83,23 @@ export class PasskeyService {
   }
 
   /** Options for navigator.credentials.get(), with binary values as base64url. */
-  async signingOptions(user: PasskeyUser, sessionToken: string): Promise<object> {
+  async signingOptions(user: PasskeyUser, statement: string): Promise<object> {
     return {
       rpId: this.#rp.id,
-      challenge: toBase64Url(await challengeBytes("sign", sessionToken)),
+      challenge: toBase64Url(await hashText(statement)),
       allowCredentials: descriptors(await this.#load(user)),
       userVerification: "required",
       timeout: PROMPT_TIMEOUT_MS,
     };
   }
 
-  async verifySigning(user: PasskeyUser, sessionToken: string, assertionJson: string): Promise<PasskeyEvidence> {
+  async verifySigning(user: PasskeyUser, statement: string, assertionJson: string): Promise<PasskeyEvidence> {
     try {
       const response = parseResponse<AssertionResponse>(assertionJson);
       const credentials = await this.#load(user);
       const credential = credentials.find((c) => c.id === response.id);
       if (!credential) throw new Error("this passkey is not registered for the signer");
-      const state = await verifyAssertion(response, await challengeBytes("sign", sessionToken), this.#rp, {
+      const state = await verifyAssertion(response, await hashText(statement), this.#rp, {
         id: credential.id,
         algorithm: credential.algorithm,
         publicKey: credential.public_key,
@@ -104,11 +113,19 @@ export class PasskeyService {
       }
       return {
         user_verified: true,
-        credential_id_sha256: toHex(await sha256(new TextEncoder().encode(credential.id))),
+        credential_id_sha256: toHex(await hashText(credential.id)),
         credential_device_type: state.multiDevice ? "multiDevice" : "singleDevice",
         credential_backed_up: state.backedUp,
         credential_enrolled_at: new Date(credential.created_at_epoch * 1000).toISOString(),
         rp_id: this.#rp.id,
+        assertion: {
+          statement,
+          client_data_json: response.clientDataJSON,
+          authenticator_data: response.authenticatorData,
+          signature: response.signature,
+          public_key: credential.public_key,
+          algorithm: credential.algorithm,
+        },
       };
     } catch (error) {
       throw new Error(`Passkey verification failed: ${message(error)}.`);
@@ -124,7 +141,7 @@ export class PasskeyService {
         name: user.login,
         displayName: fullName,
       },
-      challenge: toBase64Url(await challengeBytes("enrol", sessionToken)),
+      challenge: toBase64Url(await enrolmentChallenge(sessionToken)),
       pubKeyCredParams: [ES256, RS256].map((alg) => ({ type: "public-key", alg })),
       excludeCredentials: descriptors(await this.#load(user)),
       // The device's own face, fingerprint, or passcode check, not a USB key.
@@ -144,7 +161,7 @@ export class PasskeyService {
       const credentials = await this.#load(user);
       if (credentials.length >= MAX_PASSKEYS) throw new Error(`the limit of ${MAX_PASSKEYS} passkeys is reached`);
       const response = parseResponse<RegistrationResponse>(attestationJson);
-      const created = await verifyRegistration(response, await challengeBytes("enrol", sessionToken), this.#rp);
+      const created = await verifyRegistration(response, await enrolmentChallenge(sessionToken), this.#rp);
       const createdAt = nowEpoch();
       await this.#save(user, [
         ...credentials.filter((c) => c.id !== response.id),
@@ -199,8 +216,12 @@ function storeKey(user: PasskeyUser): string {
   return `passkey:v1:gh:${user.id}`;
 }
 
-async function challengeBytes(purpose: "sign" | "enrol", sessionToken: string): Promise<Uint8Array<ArrayBuffer>> {
-  return sha256(new TextEncoder().encode(`qms-passkey-${purpose}:v1:${sessionToken}`));
+async function hashText(text: string): Promise<Uint8Array<ArrayBuffer>> {
+  return sha256(new TextEncoder().encode(text));
+}
+
+async function enrolmentChallenge(sessionToken: string): Promise<Uint8Array<ArrayBuffer>> {
+  return hashText(`qms-passkey-enrol:v1:${sessionToken}`);
 }
 
 function descriptors(credentials: StoredPasskey[]): object[] {

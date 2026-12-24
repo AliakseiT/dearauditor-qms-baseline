@@ -29,7 +29,7 @@ Runs the signing ceremony in one container, with credentials as files on a volum
    PIN_PEPPER=
    ```
 
-   Add `PASSKEY_ENABLED=true` to offer [passkeys](./README.md#passkeys). Generate the last two with `openssl rand -hex 32`.
+   Generate the last two with `openssl rand -hex 32`. Add `PASSKEY_ENABLED=true` to offer [passkeys](./README.md#passkeys), and `ATTESTATION_SIGNING_KEY` to [sign attestations](./README.md#signing-key).
 
 3. Start it:
 

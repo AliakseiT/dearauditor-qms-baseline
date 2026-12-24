@@ -104,7 +104,7 @@ jobs:
             --project "$PROJECT_ID" --region "$REGION" --image "$IMAGE" --base-image "$BASE_IMAGE" \
             --service-account "signature-worker-run@${PROJECT_ID}.iam.gserviceaccount.com" \
             --env-vars-file "$RUNNER_TEMP/env.yaml" \
-            --set-secrets "GITHUB_OAUTH_CLIENT_SECRET=signature-oauth-client-secret:latest,QMS_BOT_APP_PRIVATE_KEY=signature-app-private-key:latest,SIGNATURE_STATE_SECRET=signature-state-secret:latest,PIN_PEPPER=signature-pin-pepper:latest" \
+            --set-secrets "GITHUB_OAUTH_CLIENT_SECRET=signature-oauth-client-secret:latest,QMS_BOT_APP_PRIVATE_KEY=signature-app-private-key:latest,SIGNATURE_STATE_SECRET=signature-state-secret:latest,PIN_PEPPER=signature-pin-pepper:latest,ATTESTATION_SIGNING_KEY=signature-attestation-key:latest" \
             --no-invoker-iam-check --port 8080 --max-instances 3 --quiet
 
       - name: Verify the deployed version

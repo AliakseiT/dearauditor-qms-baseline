@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { generateKeyPairSync } from "node:crypto";
+import { createHash, generateKeyPairSync } from "node:crypto";
 import { build } from "esbuild";
 import { Miniflare, convertV4MiniflareOptions } from "miniflare";
 import { handleRequest, type Env } from "../src/index.ts";
@@ -9,8 +9,12 @@ import { STORES } from "./stores.ts";
 // esbuild and miniflare are the copies wrangler itself bundles and runs Workers with.
 
 export const BASE_URL = "https://sign.example.test";
-export const HASH = "a".repeat(64);
 export const REPO = "acme/qms";
+const MERGE_SHA = "c".repeat(40);
+export const sha256 = (text: string) => createHash("sha256").update(text).digest("hex");
+export const HASH = sha256(`${REPO}:${MERGE_SHA}`);
+export const REGISTRY = "matrices/signer_registry.json";
+export const TRUST = "matrices/signature_trust.json";
 export const SIGNER = { login: "alice", id: 4242 };
 
 const APP_AUTHOR = { user: { login: "acme-qms-bot[bot]", type: "Bot" }, performed_via_github_app: { id: 1, client_id: "Iv23test" } };
@@ -38,8 +42,23 @@ export function makeVars(overrides: Partial<Vars> = {}): Vars {
 export class FakeGithub {
   oauthUser: { login: string; id: number } = { ...SIGNER };
   comments: Array<Record<string, any> & { body: string }> = [];
+  /** Files on the default branch. */
+  files: Record<string, unknown> = {
+    [REGISTRY]: {
+      alice: { full_name: "Alice Example", job_title: "QA Lead", github_id: SIGNER.id },
+      bob: { full_name: "Bob Example", job_title: "CEO" },
+    },
+  };
+  /** Answers for further API paths below /repos/acme/qms. */
+  replies: Record<string, unknown> = {
+    "/pulls/7": { title: "Change <the> SOP", merged: true, merge_commit_sha: MERGE_SHA },
+  };
 
   constructor() {
+    this.addRequest();
+  }
+
+  addRequest(context: Record<string, unknown> = {}) {
     this.addComment([
       "<!-- signature-native-signature-request -->",
       "<!-- SIGNATURE_REQUEST_CONTEXT_V1",
@@ -51,6 +70,7 @@ export class FakeGithub {
           { signer: "alice", role: "Quality Assurance Lead", signature_index: 1 },
           { signer: "bob", role: "Management Representative", signature_index: 2 },
         ],
+        ...context,
       }),
       "-->",
     ].join("\n"));
@@ -80,13 +100,14 @@ export class FakeGithub {
     if (api === "/app/installations/99/access_tokens") {
       return Response.json({ token: "app-token", expires_at: new Date(Date.now() + 3600_000).toISOString() });
     }
-    if (api === `/repos/${REPO}/contents/matrices/signer_registry.json`) {
-      const registry = {
-        alice: { full_name: "Alice Example", job_title: "QA Lead" },
-        bob: { full_name: "Bob Example", job_title: "CEO" },
-      };
-      return Response.json({ encoding: "base64", content: Buffer.from(JSON.stringify(registry)).toString("base64") });
+    const local = api.replace(`/repos/${REPO}`, "");
+    if (local.startsWith("/contents/")) {
+      const file = this.files[local.replace("/contents/", "")];
+      if (file === undefined) return Response.json({ message: "Not Found" }, { status: 404 });
+      if (file instanceof Error) return Response.json({ message: file.message }, { status: 500 });
+      return Response.json({ encoding: "base64", content: Buffer.from(JSON.stringify(file)).toString("base64") });
     }
+    if (request.method === "GET" && local in this.replies) return Response.json(this.replies[local]);
     if (api.startsWith(`/repos/${REPO}/issues/7/comments`)) {
       if (request.method === "GET") {
         const page = Number(new URL(request.url).searchParams.get("page") || 1);

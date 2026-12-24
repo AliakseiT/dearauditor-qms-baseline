@@ -28,7 +28,8 @@ variables that workflow 4.4 needs. It does not change GitHub settings.
 
 Credentials and account come from your AWS CLI session (AWS_PROFILE is honored).
 Secret values are read from the env file (default: services/signature-worker/.env.local):
-  GITHUB_OAUTH_CLIENT_SECRET, QMS_BOT_APP_PRIVATE_KEY, SIGNATURE_STATE_SECRET, PIN_PEPPER
+  GITHUB_OAUTH_CLIENT_SECRET, QMS_BOT_APP_PRIVATE_KEY, SIGNATURE_STATE_SECRET, PIN_PEPPER,
+  ATTESTATION_SIGNING_KEY
 An existing secret is left unchanged. --dry-run prints the changes without making them.
 USAGE
 }
@@ -89,13 +90,14 @@ echo "== Secret"
 if exists secretsmanager describe-secret --secret-id "$SECRET"; then
   echo "Secret ${SECRET}: exists, left unchanged"
 else
-  for key in GITHUB_OAUTH_CLIENT_SECRET QMS_BOT_APP_PRIVATE_KEY SIGNATURE_STATE_SECRET PIN_PEPPER; do
+  for key in GITHUB_OAUTH_CLIENT_SECRET QMS_BOT_APP_PRIVATE_KEY SIGNATURE_STATE_SECRET PIN_PEPPER ATTESTATION_SIGNING_KEY; do
     secret_value "$key" >/dev/null
   done
   # A private file keeps the values out of process lists and logs.
   (umask 077; jq -n '{GITHUB_OAUTH_CLIENT_SECRET: env.GITHUB_OAUTH_CLIENT_SECRET,
     QMS_BOT_APP_PRIVATE_KEY: env.QMS_BOT_APP_PRIVATE_KEY,
-    SIGNATURE_STATE_SECRET: env.SIGNATURE_STATE_SECRET, PIN_PEPPER: env.PIN_PEPPER}' > "${WORK_DIR}/secret.json")
+    SIGNATURE_STATE_SECRET: env.SIGNATURE_STATE_SECRET, PIN_PEPPER: env.PIN_PEPPER,
+    ATTESTATION_SIGNING_KEY: env.ATTESTATION_SIGNING_KEY}' > "${WORK_DIR}/secret.json")
   run secretsmanager create-secret --name "$SECRET" --secret-string "file://${WORK_DIR}/secret.json"
   rm -f "${WORK_DIR}/secret.json"
 fi
