@@ -70,6 +70,7 @@ jobs:
           APP_ID: ${{ secrets.QMS_BOT_APP_ID }}
           REPO_ALIASES_JSON: ${{ vars.SIGNATURE_REPO_ALIASES_JSON }}
           QMS_AUTOMATION_BOT_LOGINS: ${{ vars.QMS_AUTOMATION_BOT_LOGINS }}
+          PASSKEY_ENABLED: ${{ vars.SIGNATURE_PASSKEY_ENABLED || 'false' }}
         run: |
           jq -n '{Variables: {
             PUBLIC_BASE_URL: env.PUBLIC_BASE_URL,
@@ -78,6 +79,7 @@ jobs:
             QMS_BOT_APP_ID: env.APP_ID,
             REPO_ALIASES_JSON: env.REPO_ALIASES_JSON,
             QMS_AUTOMATION_BOT_LOGINS: env.QMS_AUTOMATION_BOT_LOGINS,
+            PASSKEY_ENABLED: env.PASSKEY_ENABLED,
             AWS_SECRET_ID: "signature-worker",
             PIN_STORE_DRIVER: "dynamodb",
             DYNAMODB_TABLE: "signature-worker"

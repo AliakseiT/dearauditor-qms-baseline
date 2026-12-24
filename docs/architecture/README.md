@@ -33,7 +33,7 @@ For open-source distribution, this repository acts as the public upstream baseli
 | GitHub Pull Requests | Controlled review, approval, and merge boundary for QMS document and record changes. |
 | GitHub Actions | Policy evaluation, reviewer assignment, signature orchestration, training automation, publication, and maintenance jobs. |
 | GitHub Releases | Immutable publication surface for quality records and formal QMS release packages. |
-| Signature worker (Cloudflare Workers, Google Cloud, AWS, Azure, or Docker) | External signer UI and OAuth/PIN ceremony for the primary electronic-signature path. |
+| Signature worker (Cloudflare Workers, Google Cloud, AWS, Azure, or Docker) | External signer UI and OAuth and PIN or passkey ceremony for the primary electronic-signature path. |
 | GitHub OAuth App | Verifies signer GitHub identity for the signature worker. In adopter deployments, this app registration belongs to the adopting company's GitHub organization or account. |
 | GitHub App token | Required for signature-attestation comments, PR automation, and merges, including PRs that modify workflow files. In adopter deployments, this GitHub App belongs to the adopting company's GitHub organization or account and is installed only on the adopter-controlled repositories that need it. |
 | Signer registry (`matrices/signer_registry.json`) | Source for resolved signatory legal names and job titles in attestation output. |
@@ -81,7 +81,7 @@ flowchart LR
   subgraph signature_pub["2 Signature and Publication Gates"]
     w21["2.1 PR signature request gate<br/>2.1_pr_signature_request_gate.yml"]
     w26["2.6 PR signature label reconciliation<br/>2.6_pr_signature_label_reconciliation.yml"]
-    signer_ui["Signature worker<br/>(self-hosted or Cloudflare + GitHub OAuth + PIN)"]
+    signer_ui["Signature worker<br/>(self-hosted or Cloudflare + GitHub OAuth + PIN or passkey)"]
     w24["2.4 signature attestation title page<br/>2.4_signature_attestation_title_page.yml"]
     w22["2.2 publish QMS records<br/>2.2_publish_qms_records.yml"]
     w23["2.3 publish QMS release<br/>2.3_publish_qms_release.yml"]

@@ -85,6 +85,7 @@ jobs:
           APP_ID: ${{ secrets.QMS_BOT_APP_ID }}
           REPO_ALIASES_JSON: ${{ vars.SIGNATURE_REPO_ALIASES_JSON }}
           QMS_AUTOMATION_BOT_LOGINS: ${{ vars.QMS_AUTOMATION_BOT_LOGINS }}
+          PASSKEY_ENABLED: ${{ vars.SIGNATURE_PASSKEY_ENABLED || 'false' }}
         run: |
           # A file avoids escaping the JSON alias map; JSON is valid YAML.
           jq -n '{
@@ -94,6 +95,7 @@ jobs:
             QMS_BOT_APP_ID: env.APP_ID,
             REPO_ALIASES_JSON: env.REPO_ALIASES_JSON,
             QMS_AUTOMATION_BOT_LOGINS: env.QMS_AUTOMATION_BOT_LOGINS,
+            PASSKEY_ENABLED: env.PASSKEY_ENABLED,
             PIN_STORE_DRIVER: "firestore",
             FIRESTORE_PROJECT_ID: env.PROJECT_ID,
             FIRESTORE_DATABASE_ID: "signature-worker"

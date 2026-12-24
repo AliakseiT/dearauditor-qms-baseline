@@ -29,7 +29,7 @@ Runs the signing ceremony in one container, with credentials as files on a volum
    PIN_PEPPER=
    ```
 
-   Generate the last two with `openssl rand -hex 32`.
+   Add `PASSKEY_ENABLED=true` to offer [passkeys](./README.md#passkeys). Generate the last two with `openssl rand -hex 32`.
 
 3. Start it:
 
@@ -45,6 +45,6 @@ Runs the signing ceremony in one container, with credentials as files on a volum
 ## Operate
 
 - **One container only.** The file store is not meant for several containers sharing a volume. To scale out, use a platform with its own guide.
-- **The volume** holds only salted PIN hashes, which expire after 60 days. If it is lost, signers set a new PIN; signature evidence is in GitHub and is not affected.
+- **The volume** holds only salted PIN hashes and passkey public keys. If it is lost, signers set a new PIN and add their passkeys again; signature evidence is in GitHub and is not affected.
 - **Patching is yours.** Rebuild with `--pull` and restart, for example monthly and after a Node.js security release.
 - **Rotating a secret:** edit `signature.env`, remove the container, and start it again. Changing `PIN_PEPPER` invalidates every PIN; changing `SIGNATURE_STATE_SECRET` ends sessions in progress.
