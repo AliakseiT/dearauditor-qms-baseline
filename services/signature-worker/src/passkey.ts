@@ -1,0 +1,232 @@
+import type { PinStore } from "./pin-store.ts";
+import {
+  ES256,
+  RS256,
+  sha256,
+  toBase64Url,
+  verifyAssertion,
+  verifyRegistration,
+  type AssertionResponse,
+  type RegistrationResponse,
+  type RelyingParty,
+} from "./webauthn.ts";
+
+// Re-enrolment interval, which plays the role of PIN aging.
+export const PASSKEY_TTL_SECONDS = 365 * 24 * 60 * 60;
+const MAX_PASSKEYS = 5;
+const PROMPT_TIMEOUT_MS = 60_000;
+
+export interface PasskeyUser {
+  id: number;
+  login: string;
+}
+
+interface StoredPasskey {
+  id: string;
+  algorithm: number;
+  public_key: string;
+  counter: number;
+  transports: string[];
+  created_at_epoch: number;
+  expires_at_epoch: number;
+}
+
+interface PasskeyRecord {
+  version: "1";
+  github_user_id: number;
+  github_login: string;
+  credentials: StoredPasskey[];
+}
+
+/** What a verified passkey assertion proves. Goes into the attestation as is. */
+export interface PasskeyEvidence {
+  user_verified: true;
+  credential_id_sha256: string;
+  credential_device_type: "singleDevice" | "multiDevice";
+  credential_backed_up: boolean;
+  credential_enrolled_at: string;
+  rp_id: string;
+}
+
+/**
+ * Passkeys of GitHub users, bound to the public origin of the service.
+ *
+ * Challenges are stateless: each one is a hash of the signed session token it
+ * was issued for. The token already carries the signer, record hash, meaning,
+ * role, nonce, and expiry, so an assertion is only valid for that signature.
+ * The purpose prefix keeps enrolment and signing challenges apart.
+ *
+ * User verification proves that the device checked its owner. The device does
+ * not say whether it used a face, a finger, or the device passcode.
+ */
+export class PasskeyService {
+  readonly #store: PinStore;
+  readonly #rp: RelyingParty;
+
+  constructor(store: PinStore, publicBaseUrl: string) {
+    const url = new URL(publicBaseUrl);
+    this.#store = store;
+    this.#rp = { origin: url.origin, id: url.hostname };
+  }
+
+  async count(user: PasskeyUser): Promise<number> {
+    return (await this.#load(user)).length;
+  }
+
+  /** Options for navigator.credentials.get(), with binary values as base64url. */
+  async signingOptions(user: PasskeyUser, sessionToken: string): Promise<object> {
+    return {
+      rpId: this.#rp.id,
+      challenge: toBase64Url(await challengeBytes("sign", sessionToken)),
+      allowCredentials: descriptors(await this.#load(user)),
+      userVerification: "required",
+      timeout: PROMPT_TIMEOUT_MS,
+    };
+  }
+
+  async verifySigning(user: PasskeyUser, sessionToken: string, assertionJson: string): Promise<PasskeyEvidence> {
+    try {
+      const response = parseResponse<AssertionResponse>(assertionJson);
+      const credentials = await this.#load(user);
+      const credential = credentials.find((c) => c.id === response.id);
+      if (!credential) throw new Error("this passkey is not registered for the signer");
+      const state = await verifyAssertion(response, await challengeBytes("sign", sessionToken), this.#rp, {
+        id: credential.id,
+        algorithm: credential.algorithm,
+        publicKey: credential.public_key,
+        counter: credential.counter,
+      });
+
+      // Synced passkeys always report 0, so most signatures need no write.
+      if (state.counter !== credential.counter) {
+        credential.counter = state.counter;
+        await this.#save(user, credentials);
+      }
+      return {
+        user_verified: true,
+        credential_id_sha256: toHex(await sha256(new TextEncoder().encode(credential.id))),
+        credential_device_type: state.multiDevice ? "multiDevice" : "singleDevice",
+        credential_backed_up: state.backedUp,
+        credential_enrolled_at: new Date(credential.created_at_epoch * 1000).toISOString(),
+        rp_id: this.#rp.id,
+      };
+    } catch (error) {
+      throw new Error(`Passkey verification failed: ${message(error)}.`);
+    }
+  }
+
+  /** Options for navigator.credentials.create(), with binary values as base64url. */
+  async enrolmentOptions(user: PasskeyUser, fullName: string, sessionToken: string): Promise<object> {
+    return {
+      rp: { id: this.#rp.id, name: "QMS Signature" },
+      user: {
+        id: toBase64Url(new TextEncoder().encode(`gh:${user.id}`)),
+        name: user.login,
+        displayName: fullName,
+      },
+      challenge: toBase64Url(await challengeBytes("enrol", sessionToken)),
+      pubKeyCredParams: [ES256, RS256].map((alg) => ({ type: "public-key", alg })),
+      excludeCredentials: descriptors(await this.#load(user)),
+      // The device's own face, fingerprint, or passcode check, not a USB key.
+      authenticatorSelection: {
+        authenticatorAttachment: "platform",
+        residentKey: "preferred",
+        userVerification: "required",
+      },
+      hints: ["client-device"],
+      attestation: "none",
+      timeout: PROMPT_TIMEOUT_MS,
+    };
+  }
+
+  async enrol(user: PasskeyUser, sessionToken: string, attestationJson: string): Promise<void> {
+    try {
+      const credentials = await this.#load(user);
+      if (credentials.length >= MAX_PASSKEYS) throw new Error(`the limit of ${MAX_PASSKEYS} passkeys is reached`);
+      const response = parseResponse<RegistrationResponse>(attestationJson);
+      const created = await verifyRegistration(response, await challengeBytes("enrol", sessionToken), this.#rp);
+      const createdAt = nowEpoch();
+      await this.#save(user, [
+        ...credentials.filter((c) => c.id !== response.id),
+        {
+          id: response.id,
+          algorithm: created.algorithm,
+          public_key: created.publicKey,
+          counter: created.counter,
+          transports: response.transports.map(String),
+          created_at_epoch: createdAt,
+          expires_at_epoch: createdAt + PASSKEY_TTL_SECONDS,
+        },
+      ]);
+    } catch (error) {
+      throw new Error(`Passkey setup failed: ${message(error)}.`);
+    }
+  }
+
+  async removeAll(user: PasskeyUser): Promise<void> {
+    await this.#store.delete(storeKey(user));
+  }
+
+  /** Unexpired passkeys. A record for another login (a renamed account) does not count, as for PINs. */
+  async #load(user: PasskeyUser): Promise<StoredPasskey[]> {
+    if (!Number.isInteger(user.id) || user.id < 1) {
+      throw new Error("Unable to resolve GitHub user ID for passkey lookup.");
+    }
+    const raw = await this.#store.get(storeKey(user));
+    if (!raw) return [];
+    const record = JSON.parse(raw) as PasskeyRecord;
+    if (
+      record.version !== "1" ||
+      record.github_user_id !== user.id ||
+      record.github_login.toLowerCase() !== user.login.toLowerCase()
+    ) {
+      return [];
+    }
+    return record.credentials.filter((c) => c.expires_at_epoch > nowEpoch());
+  }
+
+  async #save(user: PasskeyUser, credentials: StoredPasskey[]): Promise<void> {
+    const record: PasskeyRecord = { version: "1", github_user_id: user.id, github_login: user.login, credentials };
+    const lastExpiry = Math.max(...credentials.map((c) => c.expires_at_epoch));
+    await this.#store.put(storeKey(user), JSON.stringify(record), {
+      // Cloudflare KV rejects a TTL below 60 seconds.
+      expirationTtl: Math.max(60, lastExpiry - nowEpoch()),
+    });
+  }
+}
+
+function storeKey(user: PasskeyUser): string {
+  return `passkey:v1:gh:${user.id}`;
+}
+
+async function challengeBytes(purpose: "sign" | "enrol", sessionToken: string): Promise<Uint8Array<ArrayBuffer>> {
+  return sha256(new TextEncoder().encode(`qms-passkey-${purpose}:v1:${sessionToken}`));
+}
+
+function descriptors(credentials: StoredPasskey[]): object[] {
+  return credentials.map(({ id, transports }) => ({ type: "public-key", id, transports }));
+}
+
+/** The page sends a flat JSON object. Field contents are checked where they are used. */
+function parseResponse<T extends { id: string }>(json: string): T {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(json);
+  } catch {
+    parsed = null;
+  }
+  if (!parsed || typeof parsed !== "object") throw new Error("the browser sent no passkey response");
+  return parsed as T;
+}
+
+function toHex(bytes: Uint8Array): string {
+  return Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+function nowEpoch(): number {
+  return Math.floor(Date.now() / 1000);
+}
+
+function message(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}

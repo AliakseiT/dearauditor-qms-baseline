@@ -80,11 +80,13 @@ jobs:
           APP_ID: ${{ secrets.QMS_BOT_APP_ID }}
           REPO_ALIASES_JSON: ${{ vars.SIGNATURE_REPO_ALIASES_JSON }}
           QMS_AUTOMATION_BOT_LOGINS: ${{ vars.QMS_AUTOMATION_BOT_LOGINS }}
+          PASSKEY_ENABLED: ${{ vars.SIGNATURE_PASSKEY_ENABLED || 'false' }}
         run: |
           settings=(
             "PUBLIC_BASE_URL=${PUBLIC_BASE_URL}"
             "GITHUB_OAUTH_CLIENT_ID=${OAUTH_CLIENT_ID}"
             "QMS_BOT_APP_ID=${APP_ID}"
+            "PASSKEY_ENABLED=${PASSKEY_ENABLED}"
             "PIN_STORE_DRIVER=cosmos"
             "COSMOS_ENDPOINT=${COSMOS_ENDPOINT}"
             "COSMOS_DATABASE=signature-worker"

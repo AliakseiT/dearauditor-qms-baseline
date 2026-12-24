@@ -24,8 +24,9 @@ for (const { name, skip, open } of PLATFORMS) {
       const done = await setPin();
       assert.equal(done.status, 200);
       const [attestation] = service.github.attestations();
-      const { timestamp, attestation_id, request_comment_url, ...stable } = attestation;
+      const { timestamp, attestation_id, request_comment_url, pin_set_at, ...stable } = attestation;
       assert.ok(Date.parse(timestamp));
+      assert.equal(Date.parse(pin_set_at) / 1000, JSON.parse((await service.store.get(KEY))!).created_at_epoch);
       assert.match(attestation_id, /^[a-f0-9]{32}$/);
       assert.ok(request_comment_url);
       // The PIN attestation is validated evidence output: any change here needs revalidation.
@@ -103,6 +104,21 @@ for (const { name, skip, open } of PLATFORMS) {
       const right = await service.send("/pin/complete", { session_token, mode: "verify", pin: "123456" });
       assert.equal(right.status, 200);
       assert.equal(service.github.attestations().length, 1);
+    });
+
+    test("records when the PIN in use was set, also after a reset", async () => {
+      await setPin();
+      const record = JSON.parse((await service.store.get(KEY))!);
+      const created = now() - 10 * DAY;
+      await service.store.put(KEY, JSON.stringify({ ...record, created_at_epoch: created }), { expirationTtl: DAY });
+      const sign = async (fields: Record<string, string>) => {
+        service.github.comments.length = 1;
+        const session_token = hiddenField(await login(service), "session_token");
+        assert.equal((await service.send("/pin/complete", { session_token, ...fields })).status, 200);
+        return Date.parse(service.github.attestations()[0].pin_set_at) / 1000;
+      };
+      assert.equal(await sign({ mode: "verify", pin: "123456" }), created);
+      assert.ok(await sign({ mode: "setup", pin: "654321", pin_confirm: "654321" }) >= now() - 60);
     });
 
     test("applies the 7-day warning and 60-day expiry from the record", async () => {
