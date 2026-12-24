@@ -1,5 +1,7 @@
 # DearAuditor Open QMS Baseline Sign Setup
 
+This guide covers Cloudflare Workers. For Google Cloud Run, see [`SETUP_GCP.md`](./SETUP_GCP.md).
+
 ## 1. GitHub OAuth App Configuration
 
 Suggested OAuth app name: `DearAuditor Open QMS Baseline Sign`

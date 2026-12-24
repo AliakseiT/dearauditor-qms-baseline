@@ -1,0 +1,124 @@
+name: 4.3 Deploy Signature Service to GCP
+run-name: 4.3 Deploy Signature Service to GCP
+
+# Deploys the same signing service as 4.1 to Cloud Run. Prepare the project with
+# services/signature-worker/scripts/setup_gcp.sh, which prints these variables.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  id-token: write
+
+concurrency:
+  group: deploy-signature-service-gcp
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    env:
+      PROJECT_ID: ${{ vars.GCP_PROJECT_ID }}
+      REGION: ${{ vars.GCP_REGION }}
+      SERVICE: signature-worker
+      BASE_IMAGE: nodejs24
+      PUBLIC_BASE_URL: ${{ vars.GCP_SIGNATURE_BASE_URL }}
+    steps:
+      - name: Check required variables
+        env:
+          WIF_PROVIDER: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+          DEPLOYER: ${{ vars.GCP_DEPLOY_SERVICE_ACCOUNT }}
+          OAUTH_CLIENT_ID: ${{ vars.SIGNATURE_OAUTH_CLIENT_ID }}
+        run: |
+          missing=0
+          for name in PROJECT_ID REGION PUBLIC_BASE_URL WIF_PROVIDER DEPLOYER OAUTH_CLIENT_ID; do
+            [[ -n "${!name}" ]] || { echo "::error::Missing repository variable behind ${name}"; missing=1; }
+          done
+          exit "$missing"
+
+      - name: Checkout
+        uses: actions/checkout@v5
+
+      - name: Setup Node
+        uses: actions/setup-node@v5
+        with:
+          node-version: '24'
+
+      - name: Typecheck and test
+        working-directory: services/signature-worker
+        run: |
+          npm ci --no-fund --no-audit
+          npm run typecheck
+          npm test
+
+      - name: Authenticate to Google Cloud
+        id: auth
+        uses: google-github-actions/auth@v3
+        with:
+          workload_identity_provider: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+          service_account: ${{ vars.GCP_DEPLOY_SERVICE_ACCOUNT }}
+          token_format: access_token
+
+      - name: Setup gcloud
+        uses: google-github-actions/setup-gcloud@v3
+
+      - name: Build and push image
+        id: image
+        working-directory: services/signature-worker
+        env:
+          ACCESS_TOKEN: ${{ steps.auth.outputs.access_token }}
+        run: |
+          version="$(npm run --silent print-version)"
+          image="${REGION}-docker.pkg.dev/${PROJECT_ID}/signature-worker/signature-worker"
+          printf '%s' "$ACCESS_TOKEN" | docker login -u oauth2accesstoken --password-stdin "https://${REGION}-docker.pkg.dev"
+          docker build -f Dockerfile.gcp -t "${image}:${version}" .
+          docker push "${image}:${version}"
+          digest="$(docker inspect --format '{{index .RepoDigests 0}}' "${image}:${version}")"
+          [[ "$digest" == *@sha256:* ]]
+          echo "version=${version}" >> "$GITHUB_OUTPUT"
+          echo "digest=${digest}" >> "$GITHUB_OUTPUT"
+
+      - name: Deploy to Cloud Run by digest
+        env:
+          IMAGE: ${{ steps.image.outputs.digest }}
+          WORKER_VERSION: ${{ steps.image.outputs.version }}
+          OAUTH_CLIENT_ID: ${{ vars.SIGNATURE_OAUTH_CLIENT_ID }}
+          APP_ID: ${{ secrets.QMS_BOT_APP_ID }}
+          REPO_ALIASES_JSON: ${{ vars.SIGNATURE_REPO_ALIASES_JSON }}
+          QMS_AUTOMATION_BOT_LOGINS: ${{ vars.QMS_AUTOMATION_BOT_LOGINS }}
+        run: |
+          # A file avoids escaping the JSON alias map; JSON is valid YAML.
+          jq -n '{
+            PUBLIC_BASE_URL: env.PUBLIC_BASE_URL,
+            WORKER_VERSION: env.WORKER_VERSION,
+            GITHUB_OAUTH_CLIENT_ID: env.OAUTH_CLIENT_ID,
+            QMS_BOT_APP_ID: env.APP_ID,
+            REPO_ALIASES_JSON: env.REPO_ALIASES_JSON,
+            QMS_AUTOMATION_BOT_LOGINS: env.QMS_AUTOMATION_BOT_LOGINS,
+            PIN_STORE_DRIVER: "firestore",
+            FIRESTORE_PROJECT_ID: env.PROJECT_ID,
+            FIRESTORE_DATABASE_ID: "signature-worker"
+          }' > "$RUNNER_TEMP/env.yaml"
+          gcloud run deploy "$SERVICE" \
+            --project "$PROJECT_ID" --region "$REGION" --image "$IMAGE" --base-image "$BASE_IMAGE" \
+            --service-account "signature-worker-run@${PROJECT_ID}.iam.gserviceaccount.com" \
+            --env-vars-file "$RUNNER_TEMP/env.yaml" \
+            --set-secrets "GITHUB_OAUTH_CLIENT_SECRET=signature-oauth-client-secret:latest,QMS_BOT_APP_PRIVATE_KEY=signature-app-private-key:latest,SIGNATURE_STATE_SECRET=signature-state-secret:latest,PIN_PEPPER=signature-pin-pepper:latest" \
+            --no-invoker-iam-check --port 8080 --max-instances 3 --quiet
+
+      - name: Verify the deployed version
+        env:
+          VERSION: ${{ steps.image.outputs.version }}
+          IMAGE: ${{ steps.image.outputs.digest }}
+        run: |
+          url="$(gcloud run services describe "$SERVICE" --project "$PROJECT_ID" --region "$REGION" --format 'value(status.url)')"
+          health="$(curl -sf --retry 5 --retry-all-errors "${url}/health")"
+          echo "$health"
+          [[ "$(jq -r .version <<< "$health")" == "$VERSION" ]]
+          {
+            echo "Deployed signature service \`${VERSION}\`"
+            echo
+            echo "- Application image: \`${IMAGE}\`"
+            echo "- Base image: \`${BASE_IMAGE}\`, managed and patched by Google"
+            echo "- Service URL: ${url}"
+            echo "- Configured public URL: ${PUBLIC_BASE_URL}"
+          } >> "$GITHUB_STEP_SUMMARY"

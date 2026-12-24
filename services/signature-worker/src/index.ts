@@ -1,4 +1,6 @@
-interface Env {
+import type { PinStore } from "./pin-store.ts";
+
+export interface Env {
   PUBLIC_BASE_URL: string;
   WORKER_VERSION?: string;
   DEFAULT_OAUTH_PROVIDER?: string;
@@ -13,7 +15,7 @@ interface Env {
   SIGNATURE_STATE_SECRET: string;
   PIN_PEPPER: string;
   GITHUB_API_BASE_URL?: string;
-  PIN_KV: KVNamespace;
+  PIN_KV: PinStore;
 }
 
 interface SignatureContext {
@@ -154,50 +156,51 @@ const PROJECT_REPO_URL = "https://github.com/AliakseiT/dearauditor-qms-baseline"
 const githubInstallationTokenCache = new Map<string, { token: string; expiresAtEpoch: number }>();
 const githubCanonicalRepoCache = new Map<string, string>();
 
-export default {
-  async fetch(request: Request, env: Env): Promise<Response> {
-    const workerVersion = resolveWorkerVersion(env);
-    try {
-      const url = new URL(request.url);
-      const path = url.pathname;
+export default { fetch: handleRequest };
 
-      if (path === "/healthz") {
-        return json({ ok: true, service: "signature-worker", version: workerVersion });
-      }
-      if (path === "/") {
+export async function handleRequest(request: Request, env: Env): Promise<Response> {
+  const workerVersion = resolveWorkerVersion(env);
+  try {
+    const url = new URL(request.url);
+    const path = url.pathname;
+
+    // Cloud Run reserves paths ending in "z", so /health is the portable name.
+    if (path === "/healthz" || path === "/health") {
+      return json({ ok: true, service: "signature-worker", version: workerVersion });
+    }
+    if (path === "/") {
+      return html(renderLandingPage(env.PUBLIC_BASE_URL || url.origin, workerVersion), 200);
+    }
+    if (path === "/sign" && request.method === "GET") {
+      if (!hasLegacySignedContextParams(url.searchParams) && !hasRequestLocatorParams(url.searchParams)) {
         return html(renderLandingPage(env.PUBLIC_BASE_URL || url.origin, workerVersion), 200);
       }
-      if (path === "/sign" && request.method === "GET") {
-        if (!hasLegacySignedContextParams(url.searchParams) && !hasRequestLocatorParams(url.searchParams)) {
-          return html(renderLandingPage(env.PUBLIC_BASE_URL || url.origin, workerVersion), 200);
-        }
-        return await handleSignPage(request, env);
-      }
-      if (path === "/auth/start" && request.method === "POST") {
-        return await handleAuthStart(request, env);
-      }
-      if (path === "/auth/callback" && request.method === "GET") {
-        return await handleAuthCallback(request, env);
-      }
-      if (path === "/pin/complete" && request.method === "POST") {
-        return await handlePinComplete(request, env);
-      }
-      if (path === "/pin/setup" && request.method === "POST") {
-        return await handlePinSetup(request, env);
-      }
-      if (path === "/attestation/repost" && request.method === "POST") {
-        return await handleAttestationRepost(request, env);
-      }
-      if (path === "/api/pin/status" && request.method === "POST") {
-        return await handlePinStatusApi(request, env);
-      }
-
-      return renderErrorResponse("Unknown route.", workerVersion);
-    } catch (error) {
-      return renderErrorResponse(error, workerVersion);
+      return await handleSignPage(request, env);
     }
-  },
-};
+    if (path === "/auth/start" && request.method === "POST") {
+      return await handleAuthStart(request, env);
+    }
+    if (path === "/auth/callback" && request.method === "GET") {
+      return await handleAuthCallback(request, env);
+    }
+    if (path === "/pin/complete" && request.method === "POST") {
+      return await handlePinComplete(request, env);
+    }
+    if (path === "/pin/setup" && request.method === "POST") {
+      return await handlePinSetup(request, env);
+    }
+    if (path === "/attestation/repost" && request.method === "POST") {
+      return await handleAttestationRepost(request, env);
+    }
+    if (path === "/api/pin/status" && request.method === "POST") {
+      return await handlePinStatusApi(request, env);
+    }
+
+    return renderErrorResponse("Unknown route.", workerVersion);
+  } catch (error) {
+    return renderErrorResponse(error, workerVersion);
+  }
+}
 
 async function handleSignPage(request: Request, env: Env): Promise<Response> {
   assertBaseConfig(env);
@@ -660,7 +663,7 @@ async function handlePinStatusApi(request: Request, env: Env): Promise<Response>
   });
 }
 
-function assertBaseConfig(env: Env): void {
+export function assertBaseConfig(env: Env): void {
   const required = [
     "PUBLIC_BASE_URL",
     "GITHUB_OAUTH_CLIENT_ID",

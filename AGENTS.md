@@ -30,7 +30,7 @@ such a mirror, the same rules apply plus whatever the adopting company added.
 | `docs/open-source/` | The adoption model for companies mirroring this baseline |
 | `examples/bootstrap/` | Example matrices and records for a new adopter |
 | `scripts/`, `tools/` | Validators and automation used by the CI gates |
-| `services/signature-worker/` | Cloudflare Worker for 21 CFR Part 11 electronic signatures |
+| `services/signature-worker/` | Signing service for 21 CFR Part 11 electronic signatures (Cloudflare Workers or Google Cloud Run) |
 | `.github/workflows/` | The CI gates that enforce QMS policy |
 
 A machine-readable index of the published library lives at
