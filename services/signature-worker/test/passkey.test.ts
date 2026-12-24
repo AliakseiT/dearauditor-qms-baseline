@@ -157,14 +157,14 @@ for (const { name, skip, open } of PLATFORMS) {
         bend(device);
         await assertRejected(await service.send("/passkey/complete", {
           session_token: hiddenField(page, "session_token"), credential: device.get(optionsOf(page, "get")),
-        }), 403, /Passkey verification failed/);
+        }), 400, /Passkey verification failed/);
       });
 
       test(`rejects enrolment ${label}`, async () => {
         bend(device);
         const response = await enrol();
         assert.equal(response.status, 400);
-        assert.match(await response.text(), /passkey was not added/);
+        assert.match(await response.text(), /Passkey setup failed/);
         assert.equal(await service.store.get(KEY), null);
       });
     }
@@ -175,7 +175,7 @@ for (const { name, skip, open } of PLATFORMS) {
       const page = await nextSigning();
       await assertRejected(await service.send("/passkey/complete", {
         session_token: hiddenField(page, "session_token"), credential: device.get(earlier),
-      }), 403, /Passkey verification failed/);
+      }), 400, /Passkey verification failed/);
     });
 
     test("rejects a passkey the signer has not enrolled, and an empty response", async () => {
@@ -183,8 +183,8 @@ for (const { name, skip, open } of PLATFORMS) {
       const page = await nextSigning();
       const session_token = hiddenField(page, "session_token");
       const stranger = new Authenticator(BASE_URL).get(optionsOf(page, "get"));
-      await assertRejected(await service.send("/passkey/complete", { session_token, credential: stranger }), 403, /not registered for the signer/);
-      await assertRejected(await service.send("/passkey/complete", { session_token, credential: "" }), 403, /no passkey response/);
+      await assertRejected(await service.send("/passkey/complete", { session_token, credential: stranger }), 400, /not registered for the signer/);
+      await assertRejected(await service.send("/passkey/complete", { session_token, credential: "" }), 400, /no passkey response/);
     });
 
     test("rejects a counter that went backwards", async () => {
@@ -199,7 +199,7 @@ for (const { name, skip, open } of PLATFORMS) {
       const again = await nextSigning();
       await assertRejected(await service.send("/passkey/complete", {
         session_token: hiddenField(again, "session_token"), credential: device.get(optionsOf(again, "get")),
-      }), 403, /counter/);
+      }), 400, /counter/);
     });
 
     test("needs a valid signing session to add or remove passkeys", async () => {

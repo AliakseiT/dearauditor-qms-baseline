@@ -54,6 +54,9 @@ export class FakeGithub {
     "/pulls/7": { title: "Change <the> SOP", merged: true, merge_commit_sha: MERGE_SHA },
   };
 
+  /** Comments on issue 99, for the security log. */
+  securityLog: string[] = [];
+
   constructor() {
     this.addRequest();
   }
@@ -106,6 +109,10 @@ export class FakeGithub {
       if (file === undefined) return Response.json({ message: "Not Found" }, { status: 404 });
       if (file instanceof Error) return Response.json({ message: file.message }, { status: 500 });
       return Response.json({ encoding: "base64", content: Buffer.from(JSON.stringify(file)).toString("base64") });
+    }
+    if (request.method === "POST" && local === "/issues/99/comments") {
+      this.securityLog.push(((await request.json()) as { body: string }).body);
+      return Response.json({ id: 1 });
     }
     if (request.method === "GET" && local in this.replies) return Response.json(this.replies[local]);
     if (api.startsWith(`/repos/${REPO}/issues/7/comments`)) {

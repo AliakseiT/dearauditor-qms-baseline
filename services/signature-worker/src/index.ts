@@ -8,9 +8,11 @@ import {
   type SignatureRequest,
   type SignerProfile,
 } from "./evidence.ts";
-import { PASSKEY_SCRIPT } from "./passkey-page.ts";
-import { PasskeyService, type PasskeyUser } from "./passkey.ts";
+import { AttemptLimit, PAUSED_TEXT } from "./attempts.ts";
+import { PAGE_SCRIPT } from "./page-script.ts";
+import { PasskeyService, type PasskeyEvidence, type PasskeyUser } from "./passkey.ts";
 import type { PinStore } from "./pin-store.ts";
+import { EVENT_TEXTS, formatEvent, parseIssue, type SecurityEvent } from "./security-log.ts";
 
 export interface Env {
   PUBLIC_BASE_URL: string;
@@ -140,7 +142,15 @@ interface ErrorPresentation {
 }
 
 const JSON_HEADERS = { "content-type": "application/json; charset=utf-8" };
-const HTML_HEADERS = { "content-type": "text/html; charset=utf-8" };
+const HTML_HEADERS = {
+  "content-type": "text/html; charset=utf-8",
+  "cache-control": "no-store",
+  "referrer-policy": "same-origin",
+  "x-content-type-options": "nosniff",
+  "x-frame-options": "DENY",
+};
+const CONTENT_SECURITY_POLICY =
+  "default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; img-src 'self' data:; base-uri 'none'; frame-ancestors 'none'";
 const PIN_TTL_SECONDS = 5184000; // 60 days
 const PIN_WARNING_SECONDS = 7 * 24 * 60 * 60; // 7 days
 // Cloudflare Workers Web Crypto rejects PBKDF2 iteration counts above 100000.
@@ -170,6 +180,11 @@ export async function handleRequest(request: Request, env: Env): Promise<Respons
     if (path === "/.well-known/signature-keys.json" && request.method === "GET") {
       const key = await loadSigningKey(env);
       return json({ keys: key ? [{ kid: key.kid, public_key_pem: key.public_key_pem }] : [] });
+    }
+    if (path === "/assets/page.js") {
+      return new Response(PAGE_SCRIPT, {
+        headers: { "content-type": "text/javascript; charset=utf-8", "cache-control": "no-cache", "x-content-type-options": "nosniff" },
+      });
     }
     if (path === "/") {
       return html(renderLandingPage(env.PUBLIC_BASE_URL || url.origin, workerVersion), 200);
@@ -231,7 +246,8 @@ async function handleSignPage(request: Request, env: Env): Promise<Response> {
 
   return html(
     renderSignPage(context, title, provider, env.PUBLIC_BASE_URL, resolveWorkerVersion(env)),
-    200
+    200,
+    "'self' https:"
   );
 }
 
@@ -309,7 +325,7 @@ async function handleAuthCallback(request: Request, env: Env): Promise<Response>
 
   const record = await loadRecord(state.ctx.repo, state.ctx.pr, env);
   validateRequestAgainstContext(record.request, state.ctx);
-  const signer = requireRegisteredSigner(record.reader, signerLogin, Number(user.id || 0));
+  const signer = await requireRegisteredSigner(env, record, state.ctx, signerLogin, Number(user.id || 0));
   const registryFullName = signer.fullName;
 
   const duplicate = await findSignature(record, state.ctx, signerLogin);
@@ -381,11 +397,20 @@ async function handleAuthCallback(request: Request, env: Env): Promise<Response>
   return signingPage(env, sessionState, sessionToken);
 }
 
+interface SigningPageOptions {
+  /** Something that worked. */
+  notice?: string;
+  /** Something the signer has to correct. */
+  problem?: string;
+  /** Asks for a new PIN although there is one. */
+  setPin?: boolean;
+}
+
 /**
  * The page after GitHub login. PIN and passkey are independent: either one
  * confirms the signature, and either one can be set up here.
  */
-async function signingPage(env: Env, session: PinSessionState, sessionToken: string, notice = ""): Promise<Response> {
+async function signingPage(env: Env, session: PinSessionState, sessionToken: string, options: SigningPageOptions = {}): Promise<Response> {
   const user = passkeyUser(session);
   const pinStatus = await getPinStatus(env, session.signer_id, session.signer_login);
   const passkeys = passkeyService(env);
@@ -395,9 +420,11 @@ async function signingPage(env: Env, session: PinSessionState, sessionToken: str
     ? renderPasskeyPanel(await passkeys.enrolmentOptions(user, session.full_name, sessionToken), passkeyCount, sessionToken)
     : "";
   const version = resolveWorkerVersion(env);
-  return html(pinStatus.active || signingOptions
-    ? renderConfirmPage(session, sessionToken, pinStatus, signingOptions, passkeyPanel, notice, version)
-    : renderPinSetupPage(session, sessionToken, version, passkeyPanel, notice));
+  const message = renderMessage(options);
+  const content = (pinStatus.active || signingOptions) && !options.setPin
+    ? renderConfirmPage(session, sessionToken, pinStatus, signingOptions, passkeyPanel, message, version)
+    : renderPinSetupPage(session, sessionToken, version, options.setPin ? "" : passkeyPanel, message);
+  return html(content, options.problem ? 400 : 200);
 }
 
 async function handlePinComplete(request: Request, env: Env): Promise<Response> {
@@ -412,33 +439,34 @@ async function handlePinComplete(request: Request, env: Env): Promise<Response> 
   const session = await readPinSession(sessionToken, env);
 
   const pinStatusBefore = await getPinStatus(env, session.signer_id, session.signer_login);
-  const setupRequired = !pinStatusBefore.active;
+  const isSetup = !pinStatusBefore.record || mode === "setup";
+  // The signer stays on the page and can correct the entry.
+  const askAgain = (problem: string): Promise<Response> | Response => {
+    if (wantsJsonResponse(request, form)) return json({ ok: false, error: problem }, 400);
+    return signingPage(env, session, sessionToken, { problem, setPin: isSetup });
+  };
+  const attempts = new AttemptLimit(env.PIN_KV, "pin", session.signer_id);
   let pinSetAtEpoch: number;
 
-  if (!/^\d{6}$/.test(pin)) {
-    throw new Error("PIN must be exactly 6 digits.");
-  }
+  if ((await attempts.left()) === 0) return askAgain(PAUSED_TEXT);
+  if (!/^\d{6}$/.test(pin)) return askAgain("The PIN must have exactly 6 digits.");
 
-  if (setupRequired || mode === "setup") {
-    if (!/^\d{6}$/.test(pinConfirm)) {
-      throw new Error("PIN confirmation must be exactly 6 digits.");
-    }
-    if (pin !== pinConfirm) {
-      throw new Error("PIN and confirmation do not match.");
-    }
+  if (!pinStatusBefore.record || mode === "setup") {
+    if (pin !== pinConfirm) return askAgain("The two PINs are not the same. Enter them again.");
     pinSetAtEpoch = await writePinRecord(env, session.signer_id, session.signer_login, pin);
+    await reportEvent(env, session, "pin_set");
   } else {
-    if (!pinStatusBefore.record) {
-      throw new Error("PIN record not found. Please set up a new PIN.");
-    }
     const inputHash = await pbkdf2Sha256Hex(
       pinMaterial(pin, env.PIN_PEPPER),
       pinStatusBefore.record.pin_salt_hex,
       pinStatusBefore.record.pin_iterations
     );
     if (!timingSafeEqual(inputHash, pinStatusBefore.record.pin_hash_hex)) {
-      throw new Error("Invalid PIN.");
+      const left = await attempts.fail();
+      await reportEvent(env, session, left > 0 ? "pin_failed" : "pin_paused");
+      return askAgain(left > 0 ? `Wrong PIN. ${left} ${left === 1 ? "try" : "tries"} left.` : PAUSED_TEXT);
     }
+    await attempts.reset();
     pinSetAtEpoch = pinStatusBefore.record.created_at_epoch;
   }
 
@@ -461,7 +489,13 @@ async function handlePasskeyComplete(request: Request, env: Env): Promise<Respon
   const form = await request.formData();
   const sessionToken = String(form.get("session_token") || "").trim();
   const session = await readPinSession(sessionToken, env);
-  const passkey = await passkeys.verifySigning(passkeyUser(session), signingStatement(session), String(form.get("credential") || ""));
+  let passkey: PasskeyEvidence;
+  try {
+    passkey = await passkeys.verifySigning(passkeyUser(session), signingStatement(session), String(form.get("credential") || ""));
+  } catch (error) {
+    await reportEvent(env, session, "passkey_failed");
+    return signingPage(env, session, sessionToken, { problem: `${errorText(error)} Nothing was signed. Try again.` });
+  }
   return recordSignature(request, form, env, session, {
     mode: "signature_service_github_oauth_passkey",
     authMethod: "GitHub OAuth App (identity) + QMS passkey (WebAuthn, device user verification)",
@@ -476,8 +510,13 @@ async function handlePasskeyEnrol(request: Request, env: Env): Promise<Response>
   const form = await request.formData();
   const sessionToken = String(form.get("session_token") || "").trim();
   const session = await readPinSession(sessionToken, env);
-  await passkeys.enrol(passkeyUser(session), sessionToken, String(form.get("credential") || ""));
-  return signingPage(env, session, sessionToken, "Passkey added. Nothing is signed yet: confirm below to sign.");
+  try {
+    await passkeys.enrol(passkeyUser(session), sessionToken, String(form.get("credential") || ""));
+  } catch (error) {
+    return signingPage(env, session, sessionToken, { problem: `${errorText(error)} Try again.` });
+  }
+  await reportEvent(env, session, "passkey_added");
+  return signingPage(env, session, sessionToken, { notice: "Passkey added. Nothing is signed yet: confirm below to sign." });
 }
 
 async function handlePasskeyRemove(request: Request, env: Env): Promise<Response> {
@@ -487,7 +526,8 @@ async function handlePasskeyRemove(request: Request, env: Env): Promise<Response
   const sessionToken = String(form.get("session_token") || "").trim();
   const session = await readPinSession(sessionToken, env);
   await passkeys.removeAll(passkeyUser(session));
-  return signingPage(env, session, sessionToken, "Your passkeys were removed. You can also delete them in your device's password settings.");
+  await reportEvent(env, session, "passkeys_removed");
+  return signingPage(env, session, sessionToken, { notice: "Your passkeys were removed. You can also delete them in your device's password settings." });
 }
 
 function passkeyService(env: Env): PasskeyService | null {
@@ -552,7 +592,7 @@ async function recordSignature(
   const { pinStatus } = factor;
   const record = await loadRecord(session.ctx.repo, session.ctx.pr, env);
   validateRequestAgainstContext(record.request, session.ctx);
-  requireRegisteredSigner(record.reader, session.signer_login, session.signer_id);
+  await requireRegisteredSigner(env, record, session.ctx, session.signer_login, session.signer_id);
   const duplicate = await findSignature(record, session.ctx, session.signer_login);
   let attestationId = duplicate?.attestation_id || "";
   let timestamp = new Date().toISOString();
@@ -612,9 +652,7 @@ async function recordSignature(
     );
   }
 
-  const responseFormat = String(form.get("response_format") || "").trim().toLowerCase();
-  const wantsJsonResponse = responseFormat === "json" || wantsJson(request);
-  if (wantsJsonResponse) {
+  if (wantsJsonResponse(request, form)) {
     return json({
       ok: true,
       already_signed: alreadySigned,
@@ -665,7 +703,7 @@ async function handlePinSetup(request: Request, env: Env): Promise<Response> {
   const form = await request.formData();
   const sessionToken = String(form.get("session_token") || "").trim();
   const session = await readPinSession(sessionToken, env);
-  return html(renderPinSetupPage(session, sessionToken, resolveWorkerVersion(env)), 200);
+  return signingPage(env, session, sessionToken, { setPin: true });
 }
 
 async function handleAttestationRepost(request: Request, env: Env): Promise<Response> {
@@ -958,16 +996,15 @@ async function loadRecord(repo: string, pr: string, env: Env): Promise<SigningRe
   const number = Number.parseInt(pr, 10);
   const [comments, trust, registry, signingKey] = await Promise.all([
     listComments(repo, number, token, env),
-    readRepositoryJson<{ repositories?: Record<string, RepositoryTrust> }>(repo, "matrices/signature_trust.json", token, env),
+    readTrust(repo, token, env),
     readRepositoryJson<Record<string, SignerProfile>>(repo, "matrices/signer_registry.json", token, env),
     loadSigningKey(env),
   ]);
-  const trustEntry = Object.entries(trust.repositories || {}).find(([name]) => name.toLowerCase() === repo.toLowerCase());
   const reader = await EvidenceReader.open({
     repository: repo,
     appId: resolveBotAppId(env),
     botLogins: env.QMS_AUTOMATION_BOT_LOGINS || "",
-    trust: trustEntry?.[1] || {},
+    trust,
     registry,
   });
   const now = Date.now();
@@ -1033,6 +1070,11 @@ async function readTarget(
   throw new Error(`Cannot check a record with hash scope '${request.hashScope}'.`);
 }
 
+async function readTrust(repo: string, token: string, env: Env): Promise<RepositoryTrust> {
+  const file = await readRepositoryJson<{ repositories?: Record<string, RepositoryTrust> }>(repo, "matrices/signature_trust.json", token, env);
+  return Object.entries(file.repositories || {}).find(([name]) => name.toLowerCase() === repo.toLowerCase())?.[1] || {};
+}
+
 /** A JSON file on the default branch. Only a missing file is empty: any other error stops the signature. */
 async function readRepositoryJson<T extends object>(repo: string, path: string, token: string, env: Env): Promise<T> {
   let file: { content?: string };
@@ -1049,19 +1091,53 @@ async function readRepositoryJson<T extends object>(repo: string, path: string, 
   }
 }
 
+/** Logs a security event. It must not get in the signer's way, so a failed post is only logged itself. */
+async function reportEvent(
+  env: Env,
+  session: Pick<PinSessionState, "ctx" | "signer_login" | "signer_id">,
+  event: SecurityEvent["event"]
+): Promise<void> {
+  const entry = {
+    event,
+    repository: session.ctx.repo,
+    record_number: Number.parseInt(session.ctx.pr, 10),
+    user_id: session.signer_login,
+    actor_id: session.signer_id,
+    time: new Date().toISOString(),
+    service_version: resolveWorkerVersion(env),
+  };
+  console.log(JSON.stringify({ type: "security_event", ...entry }));
+  if (!EVENT_TEXTS[event]) return;
+  try {
+    const trust = await readTrust(entry.repository, await resolveRepoAccessToken(entry.repository, env), env);
+    if (!trust.security_log) return;
+    const issue = parseIssue(trust.security_log);
+    await githubPost(`/repos/${issue.repo}/issues/${issue.number}/comments`, await resolveRepoAccessToken(issue.repo, env), { body: formatEvent(entry) }, env);
+  } catch (error) {
+    console.error(JSON.stringify({ type: "security_log_failed", event, error: String(error) }));
+  }
+}
+
 async function loadSigningKey(env: Env): Promise<SigningKey | null> {
   const pem = String(env.ATTESTATION_SIGNING_KEY || "").trim();
   return pem ? SigningKey.fromPem(pem) : null;
 }
 
 /** The registry entry of a signer. A login can be taken over by someone else, the account ID cannot. */
-function requireRegisteredSigner(reader: EvidenceReader, login: string, id: number): { fullName: string; jobTitle: string } {
-  const profile = reader.signerProfile(login);
+async function requireRegisteredSigner(
+  env: Env,
+  record: SigningRecord,
+  ctx: SignatureContext,
+  login: string,
+  id: number
+): Promise<{ fullName: string; jobTitle: string }> {
+  const profile = record.reader.signerProfile(login);
   const fullName = String(profile?.full_name || "").trim();
   if (!fullName) {
     throw new Error(`Missing full_name for @${login} in matrices/signer_registry.json. Signature cannot proceed.`);
   }
   if (profile?.github_id && Number(profile.github_id) !== id) {
+    await reportEvent(env, { ctx, signer_login: login, signer_id: id }, "account_mismatch");
     throw new Error(`The GitHub account @${login} does not match the github_id in matrices/signer_registry.json.`);
   }
   return { fullName, jobTitle: String(profile?.job_title || "").trim() };
@@ -1660,6 +1736,10 @@ function bytesToHex(bytes: Uint8Array): string {
     .join("");
 }
 
+function errorText(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}
+
 function nowEpoch(): number {
   return Math.floor(Date.now() / 1000);
 }
@@ -1672,6 +1752,10 @@ function randomHex(bytes = 16): string {
 
 function stripTrailingSlash(value: string): string {
   return value.replace(/\/+$/g, "");
+}
+
+function wantsJsonResponse(request: Request, form: FormData): boolean {
+  return String(form.get("response_format") || "").trim().toLowerCase() === "json" || wantsJson(request);
 }
 
 function wantsJson(request: Request): boolean {
@@ -1717,8 +1801,10 @@ function hasLegacySignedContextFormData(form: FormData): boolean {
   return required.every((key) => String(form.get(key) || "").trim() !== "");
 }
 
-function html(content: string, status = 200): Response {
-  return new Response(content, { status, headers: HTML_HEADERS });
+/** `formAction` is wider only on the page whose form leads to the GitHub login, and from there to a company login. */
+function html(content: string, status = 200, formAction = "'self'"): Response {
+  const headers = { ...HTML_HEADERS, "content-security-policy": `${CONTENT_SECURITY_POLICY}; form-action ${formAction}` };
+  return new Response(content, { status, headers });
 }
 
 function json(content: unknown, status = 200): Response {
@@ -1824,72 +1910,12 @@ function classifyError(error: unknown): ErrorPresentation {
     };
   }
 
-  if (normalized.includes("passkey verification failed")) {
-    return {
-      status: 403,
-      title: "Passkey verification failed",
-      summary: "The passkey confirmation was not accepted, so nothing was signed.",
-      nextSteps: [
-        "Open the latest signature link and try again, or use your PIN.",
-        "If this device keeps failing, remove your passkeys on the signing page and add this device again.",
-      ],
-      technicalDetails: details,
-    };
-  }
-
-  if (normalized.includes("passkey setup failed")) {
-    return {
-      status: 400,
-      title: "The passkey was not added",
-      summary: "This device could not be added, and nothing was signed.",
-      nextSteps: ["Open the latest signature link and try again, or use a PIN."],
-      technicalDetails: details,
-    };
-  }
-
-  if (normalized.includes("invalid pin")) {
-    return {
-      status: 403,
-      title: "PIN verification failed",
-      summary: "The QMS signature PIN was not accepted.",
-      nextSteps: [
-        "Try again with your current 6-digit QMS PIN.",
-        "If you recently rotated or forgot the PIN, use the reset path and then restart from the latest signature link.",
-      ],
-      technicalDetails: details,
-    };
-  }
-
-  if (normalized.includes("pin must be exactly 6 digits") || normalized.includes("pin confirmation must be exactly 6 digits")) {
-    return {
-      status: 400,
-      title: "PIN format is invalid",
-      summary: "The QMS signature PIN must contain exactly six digits.",
-      nextSteps: [
-        "Enter a 6-digit numeric PIN.",
-        "If you are setting a new PIN, make sure both entries match.",
-      ],
-      technicalDetails: details,
-    };
-  }
-
-  if (normalized.includes("pin and confirmation do not match")) {
-    return {
-      status: 400,
-      title: "PIN confirmation does not match",
-      summary: "The two PIN values were different, so the worker did not save or use them.",
-      nextSteps: [
-        "Enter the same 6-digit PIN in both fields.",
-        "Restart the flow from the latest GitHub link if this page has been open for a while.",
-      ],
-      technicalDetails: details,
-    };
-  }
-
   if (
     normalized.includes("missing required configuration") ||
     normalized.includes("missing required repository access configuration") ||
-    normalized.includes("missing required kv binding")
+    normalized.includes("missing required kv binding") ||
+    normalized.includes("attestation_signing_key") ||
+    normalized.includes("signature_trust.json")
   ) {
     return {
       status: 500,
@@ -2124,7 +2150,7 @@ function renderSignPage(
     <div class="card">
       <div class="head">
         <h1>QMS Signature Ceremony</h1>
-        <p>Identity is your active ${escapeHtml(providerLabel)} login, signature context is locked from the current request, PIN is verified next.</p>
+        <p>Check the record, log in with ${escapeHtml(providerLabel)}, then confirm.</p>
       </div>
       <div class="section">
         <div class="grid">
@@ -2152,49 +2178,7 @@ function renderSignPage(
       </div>
     </div>
   </div>
-  <script>
-    (function () {
-      var UNLOCK_MS = 12000;
-      var form = document.querySelector('form[data-submit-guard]');
-      if (!form) return;
-      var unlock = function (target) {
-        if (!(target instanceof HTMLFormElement)) return;
-        delete target.dataset.submitting;
-        var submit = target.querySelector('button[type="submit"], input[type="submit"]');
-        if (submit instanceof HTMLButtonElement) {
-          submit.disabled = false;
-          if (submit.dataset.originalText !== undefined) {
-            submit.textContent = submit.dataset.originalText;
-          }
-        } else if (submit instanceof HTMLInputElement) {
-          submit.disabled = false;
-          if (submit.dataset.originalValue !== undefined) {
-            submit.value = submit.dataset.originalValue;
-          }
-        }
-      };
-      form.addEventListener('submit', function (event) {
-        var target = event.currentTarget;
-        if (!(target instanceof HTMLFormElement)) return;
-        if (target.dataset.submitting === '1') {
-          event.preventDefault();
-          return;
-        }
-        target.dataset.submitting = '1';
-        var submit = target.querySelector('button[type="submit"], input[type="submit"]');
-        if (submit instanceof HTMLButtonElement) {
-          submit.dataset.originalText = submit.textContent || '';
-          submit.textContent = submit.dataset.processingText || 'Processing...';
-          submit.disabled = true;
-        } else if (submit instanceof HTMLInputElement) {
-          submit.dataset.originalValue = submit.value || '';
-          submit.value = submit.dataset.processingText || 'Processing...';
-          submit.disabled = true;
-        }
-        window.setTimeout(function () { unlock(target); }, UNLOCK_MS);
-      });
-    })();
-  </script>
+  <script src="/assets/page.js" defer></script>
 </body>
 </html>`;
 }
@@ -2203,8 +2187,8 @@ function renderPinSetupPage(
   session: PinSessionState,
   sessionToken: string,
   workerVersion: string,
-  passkeyPanel = "",
-  notice = ""
+  passkeyPanel: string,
+  message: string
 ): string {
   const formAction = `/pin/complete`;
   const recordUrl = `https://github.com/${session.ctx.repo}/issues/${session.ctx.pr}`;
@@ -2239,11 +2223,9 @@ function renderPinSetupPage(
     <div class="card">
       <div class="head"><h2>${passkeyPanel ? "Choose How You Sign" : "Set Your QMS Signature PIN"}</h2></div>
       <div class="body">
-        ${renderNotice(notice)}
+        ${message}
         ${passkeyPanel ? "" : pinExplanation}
-        <div class="k">Repository / ${escapeHtml(recordTypeLabel)}</div><div class="v">${escapeHtml(session.ctx.repo)} #${escapeHtml(session.ctx.pr)}</div>
-        <div class="k">Signer</div><div class="v">${escapeHtml(session.full_name)} (@${escapeHtml(session.signer_login)})</div>
-        <div class="k">Role / Meaning</div><div class="v">${escapeHtml(session.ctx.role)} / ${escapeHtml(session.ctx.meaning)}</div>
+        ${renderSignedContent(session)}
 
         ${passkeyPanel && `${passkeyPanel}<h3 style="margin:22px 0 0;">Or set a PIN</h3>${pinExplanation}`}
         <form action="${escapeHtml(formAction)}" method="post" data-submit-guard="1">
@@ -2262,55 +2244,31 @@ function renderPinSetupPage(
       </div>
     </div>
   </div>
-  <script>
-    (function () {
-      var UNLOCK_MS = 12000;
-      var form = document.querySelector('form[data-submit-guard]');
-      if (!form) return;
-      var unlock = function (target) {
-        if (!(target instanceof HTMLFormElement)) return;
-        delete target.dataset.submitting;
-        var submit = target.querySelector('button[type="submit"], input[type="submit"]');
-        if (submit instanceof HTMLButtonElement) {
-          submit.disabled = false;
-          if (submit.dataset.originalText !== undefined) {
-            submit.textContent = submit.dataset.originalText;
-          }
-        } else if (submit instanceof HTMLInputElement) {
-          submit.disabled = false;
-          if (submit.dataset.originalValue !== undefined) {
-            submit.value = submit.dataset.originalValue;
-          }
-        }
-      };
-      form.addEventListener('submit', function (event) {
-        var target = event.currentTarget;
-        if (!(target instanceof HTMLFormElement)) return;
-        if (target.dataset.submitting === '1') {
-          event.preventDefault();
-          return;
-        }
-        target.dataset.submitting = '1';
-        var submit = target.querySelector('button[type="submit"], input[type="submit"]');
-        if (submit instanceof HTMLButtonElement) {
-          submit.dataset.originalText = submit.textContent || '';
-          submit.textContent = submit.dataset.processingText || 'Processing...';
-          submit.disabled = true;
-        } else if (submit instanceof HTMLInputElement) {
-          submit.dataset.originalValue = submit.value || '';
-          submit.value = submit.dataset.processingText || 'Processing...';
-          submit.disabled = true;
-        }
-        window.setTimeout(function () { unlock(target); }, UNLOCK_MS);
-      });
-    })();
-  </script>${passkeyPanel ? PASSKEY_SCRIPT : ""}
+  <script src="/assets/page.js" defer></script>
 </body>
 </html>`;
 }
 
-function renderNotice(notice: string): string {
-  return notice && `<p role="status" style="background:#eaf7ee;border:1px solid #b9dfc4;border-radius:10px;padding:10px;color:#1d5b31;">${escapeHtml(notice)}</p>`;
+/** What the signature covers. Shown wherever the signer can confirm. */
+function renderSignedContent({ ctx, record_title, full_name, signer_login }: PinSessionState): string {
+  const type = ctx.record_type === "issue" ? "Issue" : "Pull Request";
+  const rows = [
+    ["You are signing", record_title],
+    [`Repository / ${type}`, `${ctx.repo} #${ctx.pr}`],
+    ["Signer", `${full_name} (@${signer_login})`],
+    ["Role / Meaning", `${ctx.role} / ${ctx.meaning}`],
+    ["Record hash", ctx.hash],
+  ];
+  return rows.map(([label, value]) => `<div class="k">${escapeHtml(label)}</div><div class="v">${escapeHtml(value)}</div>`).join("\n        ");
+}
+
+function renderMessage({ notice, problem }: SigningPageOptions): string {
+  if (problem) {
+    return `<p role="alert" style="background:#fdecea;border:1px solid #efc3bb;border-radius:10px;padding:10px;color:#8d2f25;">${escapeHtml(problem)}</p>`;
+  }
+  return notice
+    ? `<p role="status" style="background:#eaf7ee;border:1px solid #b9dfc4;border-radius:10px;padding:10px;color:#1d5b31;">${escapeHtml(notice)}</p>`
+    : "";
 }
 
 /** Adds this device, and removes the signer's passkeys if there are any. */
@@ -2345,7 +2303,7 @@ function renderConfirmPage(
   pinStatus: PinStatus,
   passkeyOptions: object | null,
   passkeyPanel: string,
-  notice: string,
+  message: string,
   workerVersion: string
 ): string {
   const { expiringSoon, expiresAtEpoch } = pinStatus;
@@ -2395,8 +2353,7 @@ function renderConfirmPage(
     .hint { color: #5d6f92; font-size: 13px; margin-top: 6px; }
     .btn { margin-top: 14px; border: none; border-radius: 10px; padding: 12px 16px; font-size: 15px; font-weight: 650; background: #0f3d7a; color: #fff; cursor: pointer; }
     .btn[disabled] { opacity: .68; cursor: not-allowed; }
-    .secondary-link { display: inline-block; margin-top: 14px; color: #4e5f82; text-decoration: underline; text-underline-offset: 2px; cursor: pointer; font-weight: 600; }
-    .secondary-link[aria-disabled="true"] { color: #92a0bd; pointer-events: none; text-decoration: none; cursor: default; }
+    .link { margin-top: 14px; border: none; padding: 0; background: none; color: #4e5f82; font: inherit; font-weight: 600; text-decoration: underline; text-underline-offset: 2px; cursor: pointer; }
     .version { margin-top: 14px; color: #5d6f92; font-size: 12px; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
   </style>
 </head>
@@ -2405,91 +2362,21 @@ function renderConfirmPage(
     <div class="card">
       <div class="head"><h2>${passkeyOptions ? "Confirm Signature" : "Confirm Signature with PIN"}</h2></div>
       <div class="body">
-        ${renderNotice(notice)}
+        ${message}
         ${warning}
-        <div class="k">Repository / ${escapeHtml(recordTypeLabel)}</div><div class="v">${escapeHtml(session.ctx.repo)} #${escapeHtml(session.ctx.pr)}</div>
-        <div class="k">Signer</div><div class="v">${escapeHtml(session.full_name)} (@${escapeHtml(session.signer_login)})</div>
-        <div class="k">Role / Meaning</div><div class="v">${escapeHtml(session.ctx.role)} / ${escapeHtml(session.ctx.meaning)}</div>
+        ${renderSignedContent(session)}
         ${passkeyForm}
         ${pinForm}
-        <form action="/pin/setup" method="post" data-reset-form="1">
+        <form action="/pin/setup" method="post">
           <input type="hidden" name="session_token" value="${escapeHtml(sessionToken)}" />
+          <button class="link" type="submit">${pinStatus.active ? "Forgot your PIN? Set a new one" : "Set a PIN instead"}</button>
         </form>
-        <a href="#" class="secondary-link" data-reset-link="1">${pinStatus.active ? "Reset PIN" : "Set a PIN instead"}</a>
         ${passkeyPanel}
         <div class="version">Worker version: ${escapeHtml(workerVersion)}</div>
       </div>
     </div>
   </div>
-  <script>
-    (function () {
-      var UNLOCK_MS = 12000;
-      var forms = document.querySelectorAll('form[data-submit-guard]');
-      var resetForm = document.querySelector('form[data-reset-form]');
-      var resetLink = document.querySelector('[data-reset-link]');
-      var disableForm = function (form) {
-        var submits = form.querySelectorAll('button[type="submit"], input[type="submit"]');
-        submits.forEach(function (submit) {
-          if (submit instanceof HTMLButtonElement) {
-            submit.dataset.originalText = submit.textContent || '';
-            submit.textContent = submit.dataset.processingText || 'Processing...';
-            submit.disabled = true;
-          } else if (submit instanceof HTMLInputElement) {
-            submit.dataset.originalValue = submit.value || '';
-            submit.value = submit.dataset.processingText || 'Processing...';
-            submit.disabled = true;
-          }
-        });
-      };
-      var unlockForm = function (form) {
-        if (!(form instanceof HTMLFormElement)) return;
-        delete form.dataset.submitting;
-        var submits = form.querySelectorAll('button[type="submit"], input[type="submit"]');
-        submits.forEach(function (submit) {
-          if (submit instanceof HTMLButtonElement) {
-            submit.disabled = false;
-            if (submit.dataset.originalText !== undefined) {
-              submit.textContent = submit.dataset.originalText;
-            }
-          } else if (submit instanceof HTMLInputElement) {
-            submit.disabled = false;
-            if (submit.dataset.originalValue !== undefined) {
-              submit.value = submit.dataset.originalValue;
-            }
-          }
-        });
-      };
-      forms.forEach(function (form) {
-        form.addEventListener('submit', function (event) {
-          var target = event.currentTarget;
-          if (!(target instanceof HTMLFormElement)) return;
-          if (target.dataset.submitting === '1') {
-            event.preventDefault();
-            return;
-          }
-          target.dataset.submitting = '1';
-          disableForm(target);
-          if (resetLink instanceof HTMLElement) {
-            resetLink.setAttribute('aria-disabled', 'true');
-          }
-          window.setTimeout(function () {
-            unlockForm(target);
-            if (resetLink instanceof HTMLElement) {
-              resetLink.setAttribute('aria-disabled', 'false');
-            }
-          }, UNLOCK_MS);
-        });
-      });
-      if (resetLink instanceof HTMLElement && resetForm instanceof HTMLFormElement) {
-        resetLink.addEventListener('click', function (event) {
-          event.preventDefault();
-          if (resetLink.getAttribute('aria-disabled') === 'true') return;
-          resetLink.setAttribute('aria-disabled', 'true');
-          resetForm.submit();
-        });
-      }
-    })();
-  </script>${passkeyPanel ? PASSKEY_SCRIPT : ""}
+  <script src="/assets/page.js" defer></script>
 </body>
 </html>`;
 }
@@ -2570,48 +2457,7 @@ function renderSuccessPage(input: {
       </div>
     </div>
   </div>
-  <script>
-    (function () {
-      var UNLOCK_MS = 12000;
-      var forms = document.querySelectorAll('form[data-submit-guard]');
-      if (!forms.length) return;
-      forms.forEach(function (form) {
-        form.addEventListener('submit', function (event) {
-          var target = event.currentTarget;
-          if (!(target instanceof HTMLFormElement)) return;
-          if (target.dataset.submitting === '1') {
-            event.preventDefault();
-            return;
-          }
-          target.dataset.submitting = '1';
-          var submit = target.querySelector('button[type="submit"], input[type="submit"]');
-          if (submit instanceof HTMLButtonElement) {
-            submit.dataset.originalText = submit.textContent || '';
-            submit.textContent = submit.dataset.processingText || 'Processing...';
-            submit.disabled = true;
-          } else if (submit instanceof HTMLInputElement) {
-            submit.dataset.originalValue = submit.value || '';
-            submit.value = submit.dataset.processingText || 'Processing...';
-            submit.disabled = true;
-          }
-          window.setTimeout(function () {
-            delete target.dataset.submitting;
-            if (submit instanceof HTMLButtonElement) {
-              submit.disabled = false;
-              if (submit.dataset.originalText !== undefined) {
-                submit.textContent = submit.dataset.originalText;
-              }
-            } else if (submit instanceof HTMLInputElement) {
-              submit.disabled = false;
-              if (submit.dataset.originalValue !== undefined) {
-                submit.value = submit.dataset.originalValue;
-              }
-            }
-          }, UNLOCK_MS);
-        });
-      });
-    })();
-  </script>
+  <script src="/assets/page.js" defer></script>
 </body>
 </html>`;
 }

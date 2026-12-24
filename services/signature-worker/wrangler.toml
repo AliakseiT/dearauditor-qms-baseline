@@ -3,6 +3,10 @@ main = "src/index.ts"
 compatibility_date = "2026-03-02"
 workers_dev = true
 
+# Keeps the security events that the service logs.
+[observability]
+enabled = true
+
 [[kv_namespaces]]
 binding = "PIN_KV"
 id = "REPLACE_WITH_PIN_KV_NAMESPACE_ID"
