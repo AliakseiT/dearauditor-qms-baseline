@@ -232,7 +232,11 @@ export function hiddenField(page: string, name: string): string {
 
 /** Runs /auth/start and /auth/callback, returning the page shown after GitHub login. */
 export async function login(service: Service, signer = SIGNER.login): Promise<string> {
-  const start = await service.send("/auth/start", { repo: REPO, pr: "7", signer });
+  return finishLogin(service, await service.send("/auth/start", { repo: REPO, pr: "7", signer }));
+}
+
+/** Logs in as `github.oauthUser` and returns the page after it. */
+export async function finishLogin(service: Service, start: Response): Promise<string> {
   assert.equal(start.status, 302);
   const target = new URL(start.headers.get("location")!);
   assert.equal(target.searchParams.get("redirect_uri"), `${BASE_URL}/auth/callback`);
@@ -240,4 +244,19 @@ export async function login(service: Service, signer = SIGNER.login): Promise<st
   const page = await callback.text();
   assert.equal(callback.status, 200, page);
   return page;
+}
+
+/** The WebAuthn options that a page gives to the browser. */
+export function optionsOf(page: string, kind: "create" | "get"): { challenge: string; [key: string]: any } {
+  const match = page.match(new RegExp(`data-passkey="${kind}" data-options="([^"]+)"`));
+  assert.ok(match, `page has no passkey '${kind}' form`);
+  return JSON.parse(match[1].replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&"));
+}
+
+/** A signing key of the service, with its entry for the trust file. */
+export function newKey() {
+  const { privateKey, publicKey } = generateKeyPairSync("ec", { namedCurve: "P-256" });
+  const kid = createHash("sha256").update(publicKey.export({ type: "spki", format: "der" })).digest("base64url");
+  const pem = privateKey.export({ type: "pkcs8", format: "pem" }).toString();
+  return { pem, publicKey, kid, entry: { kid, public_key_pem: publicKey.export({ type: "spki", format: "pem" }).toString(), valid_from: "1970-01-01T00:00:00Z" } };
 }

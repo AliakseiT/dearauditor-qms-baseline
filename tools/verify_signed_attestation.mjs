@@ -13,13 +13,13 @@ import { fileURLToPath } from "node:url";
 import { isDeepStrictEqual, parseArgs } from "node:util";
 
 const require = createRequire(import.meta.url);
-const { ATTESTATION_TYPE, readSigningKeys, signingKeyAt, verifyJws } = require("../.github/scripts/signature-evidence.js");
+const { ATTESTATION_TYPE, isStrictSignature, readSigningKeys, readStrictSince, signingKeyAt, verifyJws } = require("../.github/scripts/signature-evidence.js");
 
 const digest = (data) => createHash("sha256").update(data).digest();
 const bytes = (value) => Buffer.from(String(value), "base64url");
 
 /** Problems with one entry of `signed_attestations`, whether the service signed it, and what else was found. */
-function checkEntry(entry, file, repositoryNames, signingKeys) {
+function checkEntry(entry, file, repositoryNames, signingKeys, strictSince) {
   const problems = [];
   const details = [];
   let isSigned = false;
@@ -36,6 +36,7 @@ function checkEntry(entry, file, repositoryNames, signingKeys) {
   } else if (signingKeys.some((key) => !(time < key.from))) {
     problems.push("no signature of the signature service, although the repository had a signing key");
   }
+  if (!(time < strictSince) && !isStrictSignature(payload)) problems.push("not made in strict mode, although the repository required it");
   // Files from before the first signing key do not have the complete evidence.
   if (!entry.attestation_payload) return { problems, isSigned, details };
 
@@ -88,7 +89,7 @@ function main() {
   const entries = Object.entries(JSON.parse(readFileSync(trustFile, "utf8")).repositories || {});
   const trust = entries.find(([name]) => name.toLowerCase() === repository)?.[1] || {};
   const signingKeys = readSigningKeys(trust.signing_keys);
-
+  const strictSince = readStrictSince(trust, signingKeys);
   const repositoryNames = [repository, ...(trust.former_names || []).map((name) => name.toLowerCase())];
 
   const signatures = file.signed_attestations || [];
@@ -96,7 +97,7 @@ function main() {
   console.log(`${file.source_repository}, record hash ${file.part11_target_hash}`);
   if (failed) console.log("FAILED  the file contains no signatures");
   for (const entry of signatures) {
-    const { problems, isSigned, details } = checkEntry(entry, file, repositoryNames, signingKeys);
+    const { problems, isSigned, details } = checkEntry(entry, file, repositoryNames, signingKeys, strictSince);
     const result = problems.length > 0 ? "FAILED" : isSigned ? "OK" : "NOT CHECKED";
     failed ||= result !== "OK";
     console.log(`${result}  @${entry.user_id}, ${entry.signer_role}, ${entry.timestamp}`);

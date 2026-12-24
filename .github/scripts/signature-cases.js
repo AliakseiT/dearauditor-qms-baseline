@@ -16,6 +16,10 @@ const otherKey = signingKey();
 const trust = { signing_keys: [key.entry] };
 const signed = (payload, overrides, header) => attestation(payload, overrides, key, header);
 
+const strictTrust = { ...trust, strict_mode: { from: '2025-12-01T00:00:00Z' } };
+const accounts = { alice: 4242 };
+const STRICT = { policy: 'strict', passkey: { user_verified: true } };
+
 const pinned = attestation({}, STRANGER);
 const unsignedWithNewText = signed().body.replace('Alice Example', 'Mallory');
 const swapped = signed();
@@ -28,6 +32,9 @@ const ACCEPTED = {
   'an unsigned attestation from before the first key': { comments: [attestation()], trust: { signing_keys: [signingKey('2027-01-01T00:00:00Z').entry] } },
   'a signed attestation while no key is listed': { comments: [signed()] },
   'a key that ended after the signature': { comments: [signed()], trust: { signing_keys: [{ ...key.entry, valid_until: '2029-01-01T00:00:00Z' }] } },
+  'a strict signature in strict mode': { comments: [signed(STRICT)], trust: strictTrust, accounts },
+  'a standard signature from before strict mode': { comments: [signed()], trust: { ...trust, strict_mode: { from: '2027-01-01T00:00:00Z' } } },
+  'a pinned comment in strict mode': { comments: [pinned], trust: { ...strictTrust, pinned_comments: { [pinned.id]: sha256(pinned.body) } } },
   // The signed content counts, not the text that is shown.
   'signed content next to other text': { comments: [comment(unsignedWithNewText)], trust },
 };
@@ -58,6 +65,10 @@ const REJECTED = {
     comments: [comment(swapped.body.replace(/\n([\w-]+)\.(\w)/, (_, header, first) => `\n${header}.${first === 'e' ? 'f' : 'e'}`))], trust, reason: /no valid signature/,
   },
   'signed content of another record': { comments: [signed({ record_number: 8 })], trust, reason: /another record/ },
+  'a standard signature in strict mode': { comments: [signed()], trust: strictTrust, accounts, reason: /not made in strict mode/ },
+  'a strict signature without a passkey': { comments: [signed({ policy: 'strict', pin_verified: true })], trust: strictTrust, accounts, reason: /not made in strict mode/ },
+  'a strict signature by an account that is not registered': { comments: [signed(STRICT)], trust: strictTrust, reason: /no github_id/ },
+  'an unsigned claim of strict mode': { comments: [attestation(STRICT)], trust: strictTrust, accounts, reason: /has no signature/ },
   'a key that ended before the signature': {
     comments: [signed()], trust: { signing_keys: [{ ...key.entry, valid_until: '2025-12-15T00:00:00Z' }] }, reason: /no valid signature/,
   },
