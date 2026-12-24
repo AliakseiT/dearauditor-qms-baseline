@@ -1,10 +1,11 @@
 import assert from "node:assert/strict";
-import { generateKeyPairSync, randomUUID } from "node:crypto";
+import { generateKeyPairSync } from "node:crypto";
 import { build } from "esbuild";
 import { Miniflare, convertV4MiniflareOptions } from "miniflare";
 import { handleRequest, type Env } from "../src/index.ts";
-import { FirestoreStore } from "../src/node/firestore-store.ts";
+import { createFunctionUrlHandler } from "../src/node/function-url.ts";
 import type { PinStore } from "../src/pin-store.ts";
+import { STORES } from "./stores.ts";
 // esbuild and miniflare are the copies wrangler itself bundles and runs Workers with.
 
 export const BASE_URL = "https://sign.example.test";
@@ -13,15 +14,6 @@ export const REPO = "acme/qms";
 export const SIGNER = { login: "alice", id: 4242 };
 
 const { privateKey } = generateKeyPairSync("rsa", { modulusLength: 2048 });
-
-export class MemoryStore implements PinStore {
-  readonly entries = new Map<string, { value: string; ttl?: number }>();
-  async get(key: string) { return this.entries.get(key)?.value ?? null; }
-  async put(key: string, value: string, options?: { expirationTtl?: number }) {
-    this.entries.set(key, { value, ttl: options?.expirationTtl });
-  }
-  async delete(key: string) { this.entries.delete(key); }
-}
 
 type Vars = Omit<Env, "PIN_KV">;
 
@@ -104,8 +96,8 @@ export class FakeGithub {
     const realFetch = globalThis.fetch;
     globalThis.fetch = (input, init) => {
       const request = new Request(input, init);
-      const isStore = new URL(request.url).host === process.env.FIRESTORE_EMULATOR_HOST;
-      return isStore ? realFetch(request) : this.handle(request);
+      const isEmulator = ["127.0.0.1", "localhost"].includes(new URL(request.url).hostname);
+      return isEmulator ? realFetch(request) : this.handle(request);
     };
     return () => { globalThis.fetch = realFetch; };
   }
@@ -119,15 +111,32 @@ export interface Service {
   close(): Promise<void>;
 }
 
-async function openInProcess(store: PinStore, overrides: Partial<Vars>): Promise<Service> {
+type Serve = (request: Request) => Promise<Response>;
+
+async function openInProcess(store: PinStore, overrides: Partial<Vars>, wrap = (serve: Serve): Serve => serve): Promise<Service> {
   const github = new FakeGithub();
   const uninstall = github.install();
   const env: Env = { ...makeVars(overrides), PIN_KV: store };
+  const serve = wrap((request) => handleRequest(request, env));
   return {
     store,
     github,
-    send: (path, fields) => handleRequest(new Request(`${BASE_URL}${path}`, requestInit(fields)), env),
+    send: (path, fields) => serve(new Request(`${BASE_URL}${path}`, requestInit(fields))),
     close: async () => uninstall(),
+  };
+}
+
+/** Passes requests through the Lambda adapter in the event format of a function URL. */
+function viaFunctionUrl(serve: Serve): Serve {
+  const handler = createFunctionUrlHandler(serve, BASE_URL);
+  return async (request) => {
+    const url = new URL(request.url);
+    const result = await handler({
+      rawPath: url.pathname, rawQueryString: url.search.slice(1), headers: Object.fromEntries(request.headers),
+      body: Buffer.from(await request.arrayBuffer()).toString("base64"), isBase64Encoded: true,
+      requestContext: { http: { method: request.method } },
+    });
+    return new Response(result.body, { status: result.statusCode, headers: result.headers });
   };
 }
 
@@ -146,21 +155,15 @@ function bundleWorker(): Promise<string> {
 }
 
 export const PLATFORMS: Array<{ name: string; skip: boolean; open(overrides?: Partial<Vars>): Promise<Service> }> = [
+  ...STORES.map(({ name, skip, open }) => ({
+    name: `Node with ${name}`,
+    skip,
+    open: async (overrides: Partial<Vars> = {}) => openInProcess(await open(), overrides),
+  })),
   {
-    name: "Node with in-memory store",
+    name: "Lambda function URL",
     skip: false,
-    open: (overrides = {}) => openInProcess(new MemoryStore(), overrides),
-  },
-  {
-    name: "Node with Firestore emulator",
-    skip: !process.env.FIRESTORE_EMULATOR_HOST,
-    open: (overrides = {}) => {
-      // A fresh collection per service keeps test files independent.
-      const store = new FirestoreStore({
-        projectId: "test", collection: `test_${randomUUID()}`, emulatorHost: process.env.FIRESTORE_EMULATOR_HOST,
-      });
-      return openInProcess(store, overrides);
-    },
+    open: async (overrides = {}) => openInProcess(await STORES[0].open(), overrides, viaFunctionUrl),
   },
   {
     name: "Workers runtime with KV",

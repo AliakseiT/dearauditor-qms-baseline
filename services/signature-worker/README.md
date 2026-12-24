@@ -4,13 +4,18 @@ Service that hosts the QMS signature ceremony UI and callback backend. The same 
 
 - **Cloudflare Workers** with KV (this file and [`SETUP.md`](./SETUP.md))
 - **Google Cloud Run** with Firestore ([`SETUP_GCP.md`](./SETUP_GCP.md))
+- **AWS Lambda** with DynamoDB ([`SETUP_AWS.md`](./SETUP_AWS.md))
+- **Azure Container Apps** with Cosmos DB ([`SETUP_AZURE.md`](./SETUP_AZURE.md))
+- **Any Docker host** with files on a volume ([`SETUP_DOCKER.md`](./SETUP_DOCKER.md))
+
+On Cloudflare, Google Cloud, and AWS the provider patches the runtime. On Azure and Docker you rebuild the image to patch it.
 
 ## What It Does
 
 - Serves signer-facing ceremony page at `GET /sign`.
 - Accepts stable signer links from QMS workflows and rebuilds signing context from the latest request comment.
 - Uses GitHub OAuth App login for identity verification (`read:user` scope).
-- Enforces a second-factor 6-digit signature PIN stored as salted PBKDF2-SHA256 hash in the platform store (Cloudflare KV or Firestore).
+- Enforces a second-factor 6-digit signature PIN stored as salted PBKDF2-SHA256 hash in the platform store (Cloudflare KV, Firestore, DynamoDB, Cosmos DB, or files).
 - Expires a PIN 60 days after it is set. The service enforces this on every read; the store TTL only cleans up.
 - Returns `pin_expiring_soon` when less than 7 days remain.
 - Validates signer eligibility against the latest PR signature request comment.
@@ -103,7 +108,7 @@ Required GitHub App organization permissions:
 Checks:
 
 - `npm run typecheck`
-- `npm test` runs the full ceremony against a fake GitHub, on Node and on the Workers runtime. Set `FIRESTORE_EMULATOR_HOST` to include Firestore.
+- `npm test` runs the full ceremony against a fake GitHub, on Node, through the Lambda adapter, and on the Workers runtime. Firestore, DynamoDB, and Cosmos DB need an emulator and are skipped without one; workflow 1.7 shows how to start them.
 
 The worker UI and `/healthz` expose the active worker version. The default format is `YYYY-MM-DD-<short git hash>` in UTC, derived automatically from the checked-out repository state.
 
@@ -120,8 +125,8 @@ The deployed service uses only what the platform provides: `fetch`, Web Crypto, 
 
 `src/index.ts` uses only web-standard APIs. A platform needs:
 
-1. A `PinStore` driver (`src/pin-store.ts`: `get`, `put`, `delete`), selected by `PIN_STORE_DRIVER` in `src/node/server.ts`. `src/node/firestore-store.ts` is the reference.
-2. An entry in `PLATFORMS` in `test/helpers.ts`, so the whole ceremony suite runs against it.
+1. A `PinStore` driver (`src/pin-store.ts`: `get`, `put`, `delete`), selected by `PIN_STORE_DRIVER` in `src/node/env.ts`.
+2. An entry in `STORES` in `test/stores.ts`, so the storage and ceremony tests run against it.
 3. A deploy workflow. `Dockerfile` runs anywhere; `Dockerfile.gcp` holds only the application, for Cloud Run's managed base image.
 
 The attestation fields `version: "PART11-CF-WORKER-V2"` and `mode: "cloudflare_worker_github_oauth_pin"` are the same on every platform. They identify the validated evidence format, not the host.

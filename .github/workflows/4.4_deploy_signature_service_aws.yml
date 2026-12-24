@@ -1,0 +1,118 @@
+name: 4.4 Deploy Signature Service to AWS
+run-name: 4.4 Deploy Signature Service to AWS
+
+# Deploys the same signing service as 4.1 to AWS Lambda. Prepare the account with
+# services/signature-worker/scripts/setup_aws.sh, which prints these variables.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  id-token: write
+
+concurrency:
+  group: deploy-signature-service-aws
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    env:
+      FUNCTION: signature-worker
+      PUBLIC_BASE_URL: ${{ vars.AWS_SIGNATURE_BASE_URL }}
+      OAUTH_CLIENT_ID: ${{ vars.SIGNATURE_OAUTH_CLIENT_ID }}
+    steps:
+      - name: Check required variables
+        env:
+          REGION: ${{ vars.AWS_REGION }}
+          DEPLOY_ROLE: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+        run: |
+          missing=0
+          for name in REGION DEPLOY_ROLE PUBLIC_BASE_URL OAUTH_CLIENT_ID; do
+            [[ -n "${!name}" ]] || { echo "::error::Missing repository variable behind ${name}"; missing=1; }
+          done
+          exit "$missing"
+
+      - name: Checkout
+        uses: actions/checkout@v5
+
+      - name: Setup Node
+        uses: actions/setup-node@v5
+        with:
+          node-version: '24'
+
+      - name: Typecheck and test
+        working-directory: services/signature-worker
+        run: |
+          npm ci --no-fund --no-audit
+          npm run typecheck
+          npm test
+
+      - name: Authenticate to AWS
+        uses: aws-actions/configure-aws-credentials@v6
+        with:
+          role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION }}
+
+      - name: Package
+        id: package
+        working-directory: services/signature-worker
+        run: |
+          # The service has no npm dependencies, so the package is its source.
+          zip -qrX "$RUNNER_TEMP/service.zip" package.json src
+          echo "version=$(npm run --silent print-version)" >> "$GITHUB_OUTPUT"
+          echo "sha256=$(openssl dgst -sha256 -binary "$RUNNER_TEMP/service.zip" | base64)" >> "$GITHUB_OUTPUT"
+
+      - name: Deploy to Lambda
+        id: deploy
+        env:
+          WORKER_VERSION: ${{ steps.package.outputs.version }}
+          SHA256: ${{ steps.package.outputs.sha256 }}
+          APP_ID: ${{ secrets.QMS_BOT_APP_ID }}
+          REPO_ALIASES_JSON: ${{ vars.SIGNATURE_REPO_ALIASES_JSON }}
+          QMS_AUTOMATION_BOT_LOGINS: ${{ vars.QMS_AUTOMATION_BOT_LOGINS }}
+        run: |
+          jq -n '{Variables: {
+            PUBLIC_BASE_URL: env.PUBLIC_BASE_URL,
+            WORKER_VERSION: env.WORKER_VERSION,
+            GITHUB_OAUTH_CLIENT_ID: env.OAUTH_CLIENT_ID,
+            QMS_BOT_APP_ID: env.APP_ID,
+            REPO_ALIASES_JSON: env.REPO_ALIASES_JSON,
+            QMS_AUTOMATION_BOT_LOGINS: env.QMS_AUTOMATION_BOT_LOGINS,
+            AWS_SECRET_ID: "signature-worker",
+            PIN_STORE_DRIVER: "dynamodb",
+            DYNAMODB_TABLE: "signature-worker"
+          }}' > "$RUNNER_TEMP/env.json"
+          aws lambda update-function-configuration --function-name "$FUNCTION" \
+            --runtime nodejs24.x --handler src/node/lambda.handler --timeout 30 --memory-size 512 \
+            --environment "file://$RUNNER_TEMP/env.json" >/dev/null
+          aws lambda wait function-updated-v2 --function-name "$FUNCTION"
+          # The checksum makes AWS publish exactly this package or fail.
+          aws lambda update-function-code --function-name "$FUNCTION" --zip-file "fileb://$RUNNER_TEMP/service.zip" >/dev/null
+          aws lambda wait function-updated-v2 --function-name "$FUNCTION"
+          published="$(aws lambda publish-version --function-name "$FUNCTION" --code-sha256 "$SHA256" \
+            --description "$WORKER_VERSION" --query Version --output text)"
+          aws lambda wait published-version-active --function-name "$FUNCTION" --qualifier "$published"
+          previous="$(aws lambda get-alias --function-name "$FUNCTION" --name live --query FunctionVersion --output text)"
+          # Signers keep using the previous version until this switch.
+          aws lambda update-alias --function-name "$FUNCTION" --name live --function-version "$published" >/dev/null
+          echo "published=${published}" >> "$GITHUB_OUTPUT"
+          echo "previous=${previous}" >> "$GITHUB_OUTPUT"
+
+      - name: Verify the deployed version
+        env:
+          VERSION: ${{ steps.package.outputs.version }}
+          SHA256: ${{ steps.package.outputs.sha256 }}
+          PUBLISHED: ${{ steps.deploy.outputs.published }}
+          PREVIOUS: ${{ steps.deploy.outputs.previous }}
+        run: |
+          health="$(curl -sf --retry 5 --retry-all-errors "${PUBLIC_BASE_URL}/health")"
+          echo "$health"
+          [[ "$(jq -r .version <<< "$health")" == "$VERSION" ]]
+          {
+            echo "Deployed signature service \`${VERSION}\`"
+            echo
+            echo "- Lambda version: ${PUBLISHED} (previous: ${PREVIOUS})"
+            echo "- Package SHA-256: \`${SHA256}\`"
+            echo "- Runtime: \`nodejs24.x\`, managed and patched by AWS"
+            echo "- Public URL: ${PUBLIC_BASE_URL}"
+          } >> "$GITHUB_STEP_SUMMARY"
