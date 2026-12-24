@@ -11,3 +11,8 @@ export interface PinStore {
   put(key: string, value: string, options?: { expirationTtl?: number }): Promise<void>;
   delete(key: string): Promise<void>;
 }
+
+/** A repository as part of a key. Firestore and Cosmos DB do not allow "/" in keys. */
+export function repositoryKey(repository: string): string {
+  return repository.toLowerCase().replace("/", ":");
+}

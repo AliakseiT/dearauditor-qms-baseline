@@ -26,6 +26,17 @@ export interface RepositoryTrust {
   signing_keys?: TrustedSigningKey[];
   /** Issue that gets security events as comments, such as "acme/qms-security#1". */
   security_log?: string;
+  strict_mode?: StrictMode;
+}
+
+/** Signatures only with a passkey that was set up with a one-time code. Off unless a repository has this entry. */
+export interface StrictMode {
+  /** From this time on, only signatures made in strict mode count. */
+  from: string;
+  /** Signers who may give setup codes to others after checking who they are. */
+  setup_code_issuers?: string[];
+  /** SHA-256 of a long random code by login, for a signer who has nobody to get a code from yet. */
+  first_setup_codes?: Record<string, string>;
 }
 
 export interface SignerProfile {
@@ -89,6 +100,8 @@ export class EvidenceReader {
   /** The current name of the repository first, then former ones. */
   readonly repositoryNames: string[];
   readonly keys: TrustedKeys;
+  readonly strictMode: StrictMode | null;
+  readonly #strictSince: number;
   readonly #options: ReaderOptions;
   readonly #botLogins: Set<string>;
 
@@ -97,10 +110,27 @@ export class EvidenceReader {
     this.#botLogins = parseBotLogins(options.botLogins);
     this.repositoryNames = [options.repository, ...(options.trust.former_names || [])];
     this.keys = keys;
+    this.strictMode = options.trust.strict_mode || null;
+    this.#strictSince = this.strictMode ? Date.parse(this.strictMode.from) : Infinity;
+    // Without the service's signature, the mode of an attestation would be only a claim.
+    if (this.strictMode && !(this.#strictSince >= 0 && keys.isRequiredAt(this.#strictSince))) {
+      throw new Error("matrices/signature_trust.json: strict_mode needs a valid 'from' and a signing key from that time on.");
+    }
   }
 
   static async open(options: ReaderOptions): Promise<EvidenceReader> {
     return new EvidenceReader(options, await TrustedKeys.read(options.trust.signing_keys));
+  }
+
+  isStrictAt(time: number): boolean {
+    return time >= this.#strictSince;
+  }
+
+  /** Registered signers whose GitHub account is known, by login. */
+  signersWithAccount(): Array<{ login: string; id: number; fullName: string }> {
+    return Object.entries(this.#options.registry)
+      .filter(([, profile]) => profile.github_id && profile.full_name)
+      .map(([login, profile]) => ({ login: lower(login), id: Number(profile.github_id), fullName: String(profile.full_name) }));
   }
 
   signerProfile(login: string): SignerProfile | null {
@@ -129,8 +159,11 @@ export class EvidenceReader {
       const payload = await this.#readAttestation(comment);
       if (!payload || !this.#belongsTo(payload, request, recordNumber)) continue;
       const signer = lower(payload.user_id || payload.actor_login);
-      const account = this.signerProfile(signer)?.github_id;
-      if (account && account !== Number(payload.actor_id) && !(await this.#isPinned(comment))) continue;
+      if (!(await this.#isPinned(comment))) {
+        const account = this.signerProfile(signer)?.github_id;
+        if (account && account !== Number(payload.actor_id)) continue;
+        if (this.isStrictAt(Date.parse(comment.created_at || "")) && !(account && isStrictSignature(payload))) continue;
+      }
       if (bySigner.has(signer)) continue;
       bySigner.set(signer, {
         attestation_id: String(payload.attestation_id || payload.attestation_sha256 || ""),
@@ -187,6 +220,11 @@ export class EvidenceReader {
 export async function sha256Hex(text: string): Promise<string> {
   const digest = await sha256(new TextEncoder().encode(text));
   return Array.from(digest, (b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+function isStrictSignature(payload: Record<string, unknown>): boolean {
+  const passkey = payload.passkey as { user_verified?: unknown } | undefined;
+  return payload.policy === "strict" && passkey?.user_verified === true;
 }
 
 /** Everyone with write access can edit the app's comments, so an edited one proves nothing. */

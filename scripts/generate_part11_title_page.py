@@ -160,6 +160,10 @@ def _normalized_signers(attestation: dict[str, Any], company_profile: dict[str, 
         timestamp = _friendly_timestamp(str(signer.get("timestamp") or signer.get("timestamp_utc") or "").strip() or "n/a")
         service_signature = signer.get("service_signature")
         signing_key = str(service_signature.get("kid") or "") if isinstance(service_signature, dict) else ""
+        auth_method = str(signer.get("auth_method") or "").strip()
+        payload = signer.get("attestation_payload")
+        if isinstance(payload, dict) and payload.get("policy") == "strict":
+            auth_method += ", strict mode"
 
         normalized.append(
             {
@@ -169,7 +173,7 @@ def _normalized_signers(attestation: dict[str, Any], company_profile: dict[str, 
                 "meaning": str(signer.get("meaning_of_signature") or top_meaning or "").strip() or "n/a",
                 # signed_attestation.json used the name attestation_sha256 for this random ID before.
                 "attestation_id": str(signer.get("attestation_id") or signer.get("attestation_sha256") or "").strip(),
-                "auth_method": str(signer.get("auth_method") or "").strip(),
+                "auth_method": auth_method,
                 "signing_key": signing_key,
             }
         )

@@ -9,9 +9,12 @@ import {
   type SignerProfile,
 } from "./evidence.ts";
 import { AttemptLimit, PAUSED_TEXT } from "./attempts.ts";
+import { escapeHtml, renderFacts, renderMessage, type PageMessage } from "./html.ts";
 import { PAGE_SCRIPT } from "./page-script.ts";
 import { PasskeyService, type PasskeyEvidence, type PasskeyUser } from "./passkey.ts";
 import type { PinStore } from "./pin-store.ts";
+import { SetupCodes, type Enrolment } from "./setup-codes.ts";
+import * as setupPages from "./setup-pages.ts";
 import { EVENT_TEXTS, formatEvent, parseIssue, type SecurityEvent } from "./security-log.ts";
 
 export interface Env {
@@ -80,12 +83,37 @@ interface PinSessionState {
   request_comment_id: number;
   request_comment_url: string;
   auth_method: string;
+  /** The record is signed in strict mode: only with a passkey, and never with a PIN. */
+  strict: boolean;
+  /** In strict mode: the setup code that was entered, which allows one passkey. */
+  enrolment?: Enrolment;
   iat: number;
   exp_state: number;
   nonce: string;
 }
 
-type SessionState = OAuthState | PinSessionState | RepostSessionState;
+/** A GitHub login for the passkey setup page of a repository in strict mode. */
+interface SetupOAuthState {
+  type: "setup_oauth";
+  repo: string;
+  exp_state: number;
+  nonce: string;
+}
+
+interface SetupSessionState {
+  type: "setup_session";
+  repo: string;
+  full_name: string;
+  signer_login: string;
+  signer_id: number;
+  enrolment?: Enrolment;
+  /** The setup code that the signer is about to create. */
+  order?: setupPages.CodeOrder;
+  exp_state: number;
+  nonce: string;
+}
+
+type SessionState = OAuthState | PinSessionState | RepostSessionState | SetupOAuthState | SetupSessionState;
 
 /** The confirmation that the signer gave, as it is recorded and shown. */
 interface SignatureFactor {
@@ -216,6 +244,21 @@ export async function handleRequest(request: Request, env: Env): Promise<Respons
     if (path === "/passkey/remove" && request.method === "POST") {
       return await handlePasskeyRemove(request, env);
     }
+    if (path === "/setup" && request.method === "GET") {
+      return await handleSetupPage(request, env);
+    }
+    if (path === "/setup/start" && request.method === "POST") {
+      return await handleSetupStart(request, env);
+    }
+    if (path === "/setup/code" && request.method === "POST") {
+      return await handleSetupCode(request, env);
+    }
+    if (path === "/setup/order" && request.method === "POST") {
+      return await handleSetupOrder(request, env);
+    }
+    if (path === "/setup/issue" && request.method === "POST") {
+      return await handleSetupIssue(request, env);
+    }
     if (path === "/attestation/repost" && request.method === "POST") {
       return await handleAttestationRepost(request, env);
     }
@@ -276,16 +319,18 @@ async function handleAuthStart(request: Request, env: Env): Promise<Response> {
   };
   const stateToken = await signToken(state, env.SIGNATURE_STATE_SECRET);
 
-  if (provider === "github") {
-    const redirect = new URL("https://github.com/login/oauth/authorize");
-    redirect.searchParams.set("client_id", env.GITHUB_OAUTH_CLIENT_ID);
-    redirect.searchParams.set("redirect_uri", `${stripTrailingSlash(env.PUBLIC_BASE_URL)}/auth/callback`);
-    redirect.searchParams.set("state", stateToken);
-    redirect.searchParams.set("allow_signup", "false");
-    return Response.redirect(redirect.toString(), 302);
-  }
+  if (provider === "github") return redirectToGithub(stateToken, env);
 
   throw new Error(`Provider '${provider}' is not implemented.`);
+}
+
+function redirectToGithub(stateToken: string, env: Env): Response {
+  const redirect = new URL("https://github.com/login/oauth/authorize");
+  redirect.searchParams.set("client_id", env.GITHUB_OAUTH_CLIENT_ID);
+  redirect.searchParams.set("redirect_uri", `${stripTrailingSlash(env.PUBLIC_BASE_URL)}/auth/callback`);
+  redirect.searchParams.set("state", stateToken);
+  redirect.searchParams.set("allow_signup", "false");
+  return Response.redirect(redirect.toString(), 302);
 }
 
 async function handleAuthCallback(request: Request, env: Env): Promise<Response> {
@@ -299,13 +344,14 @@ async function handleAuthCallback(request: Request, env: Env): Promise<Response>
     throw new Error("Missing OAuth callback parameters.");
   }
 
-  const state = (await verifyToken(stateToken, env.SIGNATURE_STATE_SECRET)) as OAuthState;
-  if (state.type !== "oauth") {
+  const state = (await verifyToken(stateToken, env.SIGNATURE_STATE_SECRET)) as OAuthState | SetupOAuthState;
+  if (state.type !== "oauth" && state.type !== "setup_oauth") {
     throw new Error("Invalid OAuth state payload.");
   }
   if (state.exp_state < nowEpoch()) {
     throw new Error("Sign session expired. Open your PR signing link again.");
   }
+  if (state.type === "setup_oauth") return openSetupSession(state, code, env);
   if (state.provider !== "github") {
     throw new Error(`Provider '${state.provider}' is not implemented.`);
   }
@@ -371,12 +417,21 @@ async function handleAuthCallback(request: Request, env: Env): Promise<Response>
     request_comment_id: record.request.commentId,
     request_comment_url: record.request.commentUrl,
     auth_method: "GitHub OAuth App (identity) + QMS PIN",
+    strict: record.reader.isStrictAt(Date.now()),
     iat: nowEpoch(),
     exp_state: nowEpoch() + 10 * 60,
     nonce: randomHex(12),
   };
   const sessionToken = await signToken(sessionState, env.SIGNATURE_STATE_SECRET);
 
+  if (sessionState.strict && (apiMode || wantsJson(request))) {
+    return json({
+      ok: true,
+      strict_mode: true,
+      requires_setup_code: (await passkeyService(env, sessionState)!.count(passkeyUser(sessionState))) === 0,
+      session_token: sessionToken,
+    });
+  }
   if (apiMode || wantsJson(request)) {
     const pinStatus = await getPinStatus(env, sessionState.signer_id, signerLogin);
     return json({
@@ -397,11 +452,7 @@ async function handleAuthCallback(request: Request, env: Env): Promise<Response>
   return signingPage(env, sessionState, sessionToken);
 }
 
-interface SigningPageOptions {
-  /** Something that worked. */
-  notice?: string;
-  /** Something the signer has to correct. */
-  problem?: string;
+interface SigningPageOptions extends PageMessage {
   /** Asks for a new PIN although there is one. */
   setPin?: boolean;
 }
@@ -411,9 +462,10 @@ interface SigningPageOptions {
  * confirms the signature, and either one can be set up here.
  */
 async function signingPage(env: Env, session: PinSessionState, sessionToken: string, options: SigningPageOptions = {}): Promise<Response> {
+  if (session.strict) return strictSigningPage(env, session, sessionToken, options);
   const user = passkeyUser(session);
   const pinStatus = await getPinStatus(env, session.signer_id, session.signer_login);
-  const passkeys = passkeyService(env);
+  const passkeys = passkeyService(env, session);
   const passkeyCount = passkeys ? await passkeys.count(user) : 0;
   const signingOptions = passkeys && passkeyCount > 0 ? await passkeys.signingOptions(user, signingStatement(session)) : null;
   const passkeyPanel = passkeys
@@ -437,6 +489,7 @@ async function handlePinComplete(request: Request, env: Env): Promise<Response> 
   const pinConfirm = String(form.get("pin_confirm") || "").trim();
 
   const session = await readPinSession(sessionToken, env);
+  if (session.strict) return signingPage(env, session, sessionToken, { problem: "This repository accepts signatures only with a passkey." });
 
   const pinStatusBefore = await getPinStatus(env, session.signer_id, session.signer_login);
   const isSetup = !pinStatusBefore.record || mode === "setup";
@@ -454,7 +507,7 @@ async function handlePinComplete(request: Request, env: Env): Promise<Response> 
   if (!pinStatusBefore.record || mode === "setup") {
     if (pin !== pinConfirm) return askAgain("The two PINs are not the same. Enter them again.");
     pinSetAtEpoch = await writePinRecord(env, session.signer_id, session.signer_login, pin);
-    await reportEvent(env, session, "pin_set");
+    await reportEvent(env, subjectOf(session), "pin_set");
   } else {
     const inputHash = await pbkdf2Sha256Hex(
       pinMaterial(pin, env.PIN_PEPPER),
@@ -463,7 +516,7 @@ async function handlePinComplete(request: Request, env: Env): Promise<Response> 
     );
     if (!timingSafeEqual(inputHash, pinStatusBefore.record.pin_hash_hex)) {
       const left = await attempts.fail();
-      await reportEvent(env, session, left > 0 ? "pin_failed" : "pin_paused");
+      await reportEvent(env, subjectOf(session), left > 0 ? "pin_failed" : "pin_paused");
       return askAgain(left > 0 ? `Wrong PIN. ${left} ${left === 1 ? "try" : "tries"} left.` : PAUSED_TEXT);
     }
     await attempts.reset();
@@ -485,15 +538,15 @@ async function handlePinComplete(request: Request, env: Env): Promise<Response> 
 
 async function handlePasskeyComplete(request: Request, env: Env): Promise<Response> {
   assertBaseConfig(env);
-  const passkeys = requirePasskeyService(env);
   const form = await request.formData();
   const sessionToken = String(form.get("session_token") || "").trim();
   const session = await readPinSession(sessionToken, env);
+  const passkeys = requirePasskeyService(env, session);
   let passkey: PasskeyEvidence;
   try {
     passkey = await passkeys.verifySigning(passkeyUser(session), signingStatement(session), String(form.get("credential") || ""));
   } catch (error) {
-    await reportEvent(env, session, "passkey_failed");
+    await reportEvent(env, subjectOf(session), "passkey_failed");
     return signingPage(env, session, sessionToken, { problem: `${errorText(error)} Nothing was signed. Try again.` });
   }
   return recordSignature(request, form, env, session, {
@@ -506,42 +559,55 @@ async function handlePasskeyComplete(request: Request, env: Env): Promise<Respon
 
 async function handlePasskeyEnrol(request: Request, env: Env): Promise<Response> {
   assertBaseConfig(env);
-  const passkeys = requirePasskeyService(env);
   const form = await request.formData();
   const sessionToken = String(form.get("session_token") || "").trim();
-  const session = await readPinSession(sessionToken, env);
+  const session = await readPersonSession(sessionToken, env);
+  const passkeys = requirePasskeyService(env, session);
+  const { enrolment } = session;
+  const useCode = enrolment && (() => setupCodes(env, session).use(session.signer_id, enrolment));
   try {
-    await passkeys.enrol(passkeyUser(session), sessionToken, String(form.get("credential") || ""));
+    await passkeys.enrol(passkeyUser(session), sessionToken, String(form.get("credential") || ""), enrolment, useCode);
   } catch (error) {
-    return signingPage(env, session, sessionToken, { problem: `${errorText(error)} Try again.` });
+    return personPage(env, session, sessionToken, { problem: `${errorText(error)} Try again.` });
   }
-  await reportEvent(env, session, "passkey_added");
-  return signingPage(env, session, sessionToken, { notice: "Passkey added. Nothing is signed yet: confirm below to sign." });
+  await reportEvent(env, subjectOf(session), "passkey_added", enrolment?.issued_by);
+  const { enrolment: _used, ...rest } = session;
+  const nextToken = enrolment ? await signToken(rest, env.SIGNATURE_STATE_SECRET) : sessionToken;
+  const notice = session.type === "pin_session" ? "Passkey added. Nothing is signed yet: confirm below to sign." : "Passkey added. You can sign with it now.";
+  return personPage(env, enrolment ? rest : session, nextToken, { notice });
 }
 
 async function handlePasskeyRemove(request: Request, env: Env): Promise<Response> {
   assertBaseConfig(env);
-  const passkeys = requirePasskeyService(env);
   const form = await request.formData();
   const sessionToken = String(form.get("session_token") || "").trim();
   const session = await readPinSession(sessionToken, env);
-  await passkeys.removeAll(passkeyUser(session));
-  await reportEvent(env, session, "passkeys_removed");
+  if (session.strict) throw new Error("Unknown route.");
+  await requirePasskeyService(env, session).removeAll(passkeyUser(session));
+  await reportEvent(env, subjectOf(session), "passkeys_removed");
   return signingPage(env, session, sessionToken, { notice: "Your passkeys were removed. You can also delete them in your device's password settings." });
 }
 
-function passkeyService(env: Env): PasskeyService | null {
+type PersonSession = PinSessionState | SetupSessionState;
+
+/** The passkeys that count for a session. Strict mode always has them, and keeps them apart from the others. */
+function passkeyService(env: Env, session: PersonSession): PasskeyService | null {
+  if (isStrict(session)) return new PasskeyService(env.PIN_KV, env.PUBLIC_BASE_URL, subjectOf(session).repo);
   const enabled = String(env.PASSKEY_ENABLED || "").trim().toLowerCase() === "true";
   return enabled ? new PasskeyService(env.PIN_KV, env.PUBLIC_BASE_URL) : null;
 }
 
-function requirePasskeyService(env: Env): PasskeyService {
-  const service = passkeyService(env);
+function isStrict(session: PersonSession): boolean {
+  return session.type === "setup_session" || session.strict;
+}
+
+function requirePasskeyService(env: Env, session: PersonSession): PasskeyService {
+  const service = passkeyService(env, session);
   if (!service) throw new Error("Unknown route.");
   return service;
 }
 
-function passkeyUser(session: PinSessionState): PasskeyUser {
+function passkeyUser(session: PersonSession): PasskeyUser {
   return { id: session.signer_id, login: session.signer_login };
 }
 
@@ -561,6 +627,17 @@ function signingStatement(session: PinSessionState): string {
     actor_id: session.signer_id,
     nonce: session.nonce,
   });
+}
+
+/** A signer who logged in, to sign or on the setup page. */
+async function readPersonSession(sessionToken: string, env: Env): Promise<PersonSession> {
+  const setup = sessionToken ? await verifyToken(sessionToken, env.SIGNATURE_STATE_SECRET) : null;
+  return setup?.type === "setup_session" ? readSetupSession(sessionToken, env) : readPinSession(sessionToken, env);
+}
+
+/** The page that a signer came from, with a message. */
+function personPage(env: Env, session: PersonSession, sessionToken: string, message: PageMessage): Promise<Response> {
+  return session.type === "pin_session" ? signingPage(env, session, sessionToken, message) : setupPage(env, session, sessionToken, message);
 }
 
 async function readPinSession(sessionToken: string, env: Env): Promise<PinSessionState> {
@@ -593,6 +670,9 @@ async function recordSignature(
   const record = await loadRecord(session.ctx.repo, session.ctx.pr, env);
   validateRequestAgainstContext(record.request, session.ctx);
   await requireRegisteredSigner(env, record, session.ctx, session.signer_login, session.signer_id);
+  if (session.strict !== record.reader.isStrictAt(Date.now())) {
+    throw new Error("Sign session expired: strict mode changed. Open your signing link again.");
+  }
   const duplicate = await findSignature(record, session.ctx, session.signer_login);
   let attestationId = duplicate?.attestation_id || "";
   let timestamp = new Date().toISOString();
@@ -606,6 +686,7 @@ async function recordSignature(
       version: "PART11-CF-WORKER-V3",
       service_version: resolveWorkerVersion(env),
       mode: factor.mode,
+      policy: session.strict ? "strict" : "standard",
       repository: session.ctx.repo,
       record_type: session.ctx.record_type,
       record_number: Number.parseInt(session.ctx.pr, 10),
@@ -703,6 +784,7 @@ async function handlePinSetup(request: Request, env: Env): Promise<Response> {
   const form = await request.formData();
   const sessionToken = String(form.get("session_token") || "").trim();
   const session = await readPinSession(sessionToken, env);
+  if (session.strict) throw new Error("Unknown route.");
   return signingPage(env, session, sessionToken, { setPin: true });
 }
 
@@ -783,7 +865,7 @@ async function handlePinStatusApi(request: Request, env: Env): Promise<Response>
   }
 
   const session = (await verifyToken(sessionToken, env.SIGNATURE_STATE_SECRET)) as PinSessionState;
-  if (session.type !== "pin_session") {
+  if (session.type !== "pin_session" || session.strict) {
     return json({ ok: false, error: "invalid_session_token" }, 400);
   }
 
@@ -880,7 +962,7 @@ async function verifyToken(token: string, secret: string): Promise<SessionState>
   } catch {
     throw new Error("Invalid token payload.");
   }
-  if (!parsed || typeof parsed !== "object" || !("type" in parsed) || !("ctx" in parsed)) {
+  if (!parsed || typeof parsed !== "object" || !("type" in parsed)) {
     throw new Error("Invalid token payload.");
   }
   return parsed;
@@ -994,8 +1076,18 @@ async function resolveCurrentContextForSigner(
 async function loadRecord(repo: string, pr: string, env: Env): Promise<SigningRecord> {
   const token = await resolveRepoAccessToken(repo, env);
   const number = Number.parseInt(pr, 10);
-  const [comments, trust, registry, signingKey] = await Promise.all([
-    listComments(repo, number, token, env),
+  const [comments, { reader, signingKey }] = await Promise.all([listComments(repo, number, token, env), openRepository(repo, token, env)]);
+  const request = await reader.latestRequest(comments);
+  const { title, hashes } = await readTarget(repo, number, request, reader.repositoryNames, token, env);
+  if (!hashes.includes(request.hash)) {
+    throw new Error(`This request is stale (hash mismatch): record #${number} is not the one that the request describes.`);
+  }
+  return { token, title, comments, request, reader, signingKey };
+}
+
+/** Reads who may sign in a repository and which evidence counts there. */
+async function openRepository(repo: string, token: string, env: Env): Promise<{ reader: EvidenceReader; signingKey: SigningKey | null }> {
+  const [trust, registry, signingKey] = await Promise.all([
     readTrust(repo, token, env),
     readRepositoryJson<Record<string, SignerProfile>>(repo, "matrices/signer_registry.json", token, env),
     loadSigningKey(env),
@@ -1011,12 +1103,7 @@ async function loadRecord(repo: string, pr: string, env: Env): Promise<SigningRe
   if (reader.keys.isRequiredAt(now) && !(signingKey && reader.keys.isTrustedAt(signingKey.kid, now))) {
     throw new Error("ATTESTATION_SIGNING_KEY of this service is not a current signing key in matrices/signature_trust.json.");
   }
-  const request = await reader.latestRequest(comments);
-  const { title, hashes } = await readTarget(repo, number, request, reader.repositoryNames, token, env);
-  if (!hashes.includes(request.hash)) {
-    throw new Error(`This request is stale (hash mismatch): record #${number} is not the one that the request describes.`);
-  }
-  return { token, title, comments, request, reader, signingKey };
+  return { reader, signingKey };
 }
 
 /**
@@ -1091,18 +1178,33 @@ async function readRepositoryJson<T extends object>(repo: string, path: string, 
   }
 }
 
+/** The signer that a security event is about, and the record they were signing. */
+interface EventSubject {
+  repo: string;
+  pr?: string;
+  login: string;
+  id: number;
+}
+
+function subjectOf(session: PersonSession): EventSubject {
+  const place = session.type === "pin_session" ? session.ctx : { repo: session.repo };
+  return { ...place, login: session.signer_login, id: session.signer_id };
+}
+
 /** Logs a security event. It must not get in the signer's way, so a failed post is only logged itself. */
 async function reportEvent(
   env: Env,
-  session: Pick<PinSessionState, "ctx" | "signer_login" | "signer_id">,
-  event: SecurityEvent["event"]
+  { repo, pr, login, id }: EventSubject,
+  event: SecurityEvent["event"],
+  issuedBy?: string
 ): Promise<void> {
   const entry = {
     event,
-    repository: session.ctx.repo,
-    record_number: Number.parseInt(session.ctx.pr, 10),
-    user_id: session.signer_login,
-    actor_id: session.signer_id,
+    repository: repo,
+    ...(pr && { record_number: Number.parseInt(pr, 10) }),
+    user_id: login,
+    actor_id: id,
+    ...(issuedBy && { issued_by: issuedBy }),
     time: new Date().toISOString(),
     service_version: resolveWorkerVersion(env),
   };
@@ -1123,6 +1225,205 @@ async function loadSigningKey(env: Env): Promise<SigningKey | null> {
   return pem ? SigningKey.fromPem(pem) : null;
 }
 
+/** Signing in strict mode: with a passkey that was set up with a setup code. */
+async function strictSigningPage(env: Env, session: PinSessionState, sessionToken: string, message: PageMessage): Promise<Response> {
+  const user = passkeyUser(session);
+  const passkeys = requirePasskeyService(env, session);
+  const canSign = (await passkeys.count(user)) > 0 && !session.enrolment;
+  const page = canSign
+    ? setupPages.renderStrictConfirmPage({
+        sessionToken,
+        options: await passkeys.signingOptions(user, signingStatement(session)),
+        facts: signedContentRows(session),
+        repo: session.ctx.repo,
+        endsSoon: await passkeys.endsSoon(user),
+        message,
+        workerVersion: resolveWorkerVersion(env),
+      })
+    : await newPasskeyPage(env, session, sessionToken, message, signedContentRows(session));
+  return html(page, message.problem ? 400 : 200);
+}
+
+/** Asks for the setup code, and then for the passkey. */
+async function newPasskeyPage(env: Env, session: PersonSession, sessionToken: string, message: PageMessage, facts: string[][]): Promise<string> {
+  const { repo } = subjectOf(session);
+  const { reader } = await openRepository(repo, await resolveRepoAccessToken(repo, env), env);
+  return setupPages.renderNewPasskeyPage({
+    sessionToken,
+    options: session.enrolment
+      ? await requirePasskeyService(env, session).enrolmentOptions(passkeyUser(session), session.full_name, sessionToken)
+      : null,
+    issuers: (reader.strictMode?.setup_code_issuers || []).filter((login) => login.toLowerCase() !== session.signer_login),
+    facts,
+    message,
+    workerVersion: resolveWorkerVersion(env),
+  });
+}
+
+function setupCodes(env: Env, session: PersonSession): SetupCodes {
+  return new SetupCodes(env.PIN_KV, env.PIN_PEPPER, subjectOf(session).repo);
+}
+
+async function handleSetupPage(request: Request, env: Env): Promise<Response> {
+  assertBaseConfig(env);
+  const repo = await requireStrictRepository(new URL(request.url).searchParams.get("repo") || "", env);
+  return html(setupPages.renderSetupStartPage(repo, resolveWorkerVersion(env)), 200, "'self' https:");
+}
+
+async function handleSetupStart(request: Request, env: Env): Promise<Response> {
+  assertBaseConfig(env);
+  const repo = await requireStrictRepository(String((await request.formData()).get("repo") || ""), env);
+  const state: SetupOAuthState = { type: "setup_oauth", repo, exp_state: nowEpoch() + 10 * 60, nonce: randomHex(12) };
+  return redirectToGithub(await signToken(state, env.SIGNATURE_STATE_SECRET), env);
+}
+
+/** The current name of a repository that has strict mode. It can start later, so that signers can prepare. */
+async function requireStrictRepository(name: string, env: Env): Promise<string> {
+  if (!/^[\w.-]+\/[\w.-]+$/.test(name.trim())) throw new Error("Unknown route.");
+  const repo = await resolveCanonicalRepo(name.trim(), env);
+  const { reader } = await openRepository(repo, await resolveRepoAccessToken(repo, env), env);
+  if (!reader.strictMode) throw new Error("Strict mode is off for this repository, so signers need no setup code.");
+  return repo;
+}
+
+async function openSetupSession(state: SetupOAuthState, code: string, env: Env): Promise<Response> {
+  const user = await githubGet<GithubUser>("/user", await exchangeGithubCode(code, env), env);
+  const subject = { repo: state.repo, login: String(user.login || "").toLowerCase(), id: Number(user.id || 0) };
+  const { reader } = await openRepository(state.repo, await resolveRepoAccessToken(state.repo, env), env);
+  const { fullName } = await requireRegistered(env, reader, subject, true);
+  const session: SetupSessionState = {
+    type: "setup_session",
+    repo: state.repo,
+    full_name: fullName,
+    signer_login: subject.login,
+    signer_id: subject.id,
+    exp_state: nowEpoch() + 10 * 60,
+    nonce: randomHex(12),
+  };
+  return setupPage(env, session, await signToken(session, env.SIGNATURE_STATE_SECRET), {});
+}
+
+async function readSetupSession(sessionToken: string, env: Env): Promise<SetupSessionState> {
+  const session = (await verifyToken(sessionToken, env.SIGNATURE_STATE_SECRET)) as SetupSessionState;
+  if (session.type !== "setup_session") throw new Error("Invalid token: not a setup session.");
+  if (session.exp_state < nowEpoch()) throw new Error("Sign session expired. Open the setup page again.");
+  return session;
+}
+
+async function setupPage(env: Env, session: SetupSessionState, sessionToken: string, message: PageMessage): Promise<Response> {
+  const facts = [["Signer", `${session.full_name} (@${session.signer_login})`], ["Repository", session.repo]];
+  const hasPasskey = (await requirePasskeyService(env, session).count(passkeyUser(session))) > 0;
+  const page = !hasPasskey || session.enrolment
+    ? await newPasskeyPage(env, session, sessionToken, message, facts)
+    : setupPages.renderSetupPage({
+        sessionToken,
+        targets: await allowedTargets(env, session),
+        login: session.signer_login,
+        facts,
+        message,
+        workerVersion: resolveWorkerVersion(env),
+      });
+  return html(page, message.problem ? 400 : 200);
+}
+
+/** Whom a signer can create a code for: themselves, and everyone if they are an issuer. */
+async function allowedTargets(env: Env, session: SetupSessionState): Promise<setupPages.CodeTarget[]> {
+  const { reader } = await openRepository(session.repo, await resolveRepoAccessToken(session.repo, env), env);
+  await requireRegistered(env, reader, subjectOf(session), true);
+  const isIssuer = (reader.strictMode?.setup_code_issuers || []).some((login) => login.toLowerCase() === session.signer_login);
+  return reader.signersWithAccount().filter(({ login }) => isIssuer || login === session.signer_login);
+}
+
+/** Checks a setup code. The passkey itself is the next step. */
+async function handleSetupCode(request: Request, env: Env): Promise<Response> {
+  assertBaseConfig(env);
+  const form = await request.formData();
+  const sessionToken = String(form.get("session_token") || "").trim();
+  const session = await readPersonSession(sessionToken, env);
+  if (!isStrict(session)) throw new Error("Unknown route.");
+  const subject = subjectOf(session);
+  const attempts = new AttemptLimit(env.PIN_KV, "setup-code", session.signer_id);
+  if ((await attempts.left()) === 0) return personPage(env, session, sessionToken, { problem: PAUSED_TEXT });
+
+  const { reader } = await openRepository(subject.repo, await resolveRepoAccessToken(subject.repo, env), env);
+  await requireRegistered(env, reader, subject, true);
+  const firstCodes = Object.entries(reader.strictMode?.first_setup_codes || {});
+  const firstCode = firstCodes.find(([login]) => login.toLowerCase() === session.signer_login)?.[1];
+  const enrolment = await setupCodes(env, session).check(subject, String(form.get("setup_code") || ""), firstCode);
+  if (!enrolment) {
+    const left = await attempts.fail();
+    await reportEvent(env, subject, left > 0 ? "setup_code_failed" : "setup_code_paused");
+    return personPage(env, session, sessionToken, {
+      problem: left > 0 ? "This setup code is wrong, already used, or older than 72 hours." : PAUSED_TEXT,
+    });
+  }
+  await attempts.reset();
+  const next = { ...session, enrolment };
+  return personPage(env, next, await signToken(next, env.SIGNATURE_STATE_SECRET), { notice: "The code is correct." });
+}
+
+/** Shows what the signer is about to confirm with their passkey. */
+async function handleSetupOrder(request: Request, env: Env): Promise<Response> {
+  assertBaseConfig(env);
+  const form = await request.formData();
+  const sessionToken = String(form.get("session_token") || "").trim();
+  const session = await readSetupSession(sessionToken, env);
+  const login = String(form.get("target") || "").trim().toLowerCase();
+  const target = (await allowedTargets(env, session)).find((entry) => entry.login === login);
+  if (!target) return setupPage(env, session, sessionToken, { problem: "Choose who the code is for." });
+  const isOwn = target.id === session.signer_id;
+  if (!isOwn && form.get("identity_checked") !== "yes") {
+    return setupPage(env, session, sessionToken, { problem: "Check who the person is first, then tick the box." });
+  }
+  const order = { target, is_own: isOwn, remove_passkeys: !isOwn && form.get("remove_passkeys") === "yes" };
+  // Its own nonce: each confirmation gives one code.
+  const next = { ...session, order, nonce: randomHex(12) };
+  const user = passkeyUser(session);
+  return html(setupPages.renderOrderPage({
+    sessionToken: await signToken(next, env.SIGNATURE_STATE_SECRET),
+    options: await requirePasskeyService(env, session).signingOptions(user, orderStatement(next)),
+    order,
+    workerVersion: resolveWorkerVersion(env),
+  }));
+}
+
+function orderStatement({ repo, signer_login, signer_id, order, nonce }: SetupSessionState): string {
+  return JSON.stringify({ type: "qms-setup-code-statement", version: 1, repository: repo, issued_by: signer_login, issued_by_id: signer_id, ...order, nonce });
+}
+
+async function handleSetupIssue(request: Request, env: Env): Promise<Response> {
+  assertBaseConfig(env);
+  const form = await request.formData();
+  const session = await readSetupSession(String(form.get("session_token") || "").trim(), env);
+  const { order, ...rest } = session;
+  if (!order) throw new Error("Unknown route.");
+  // The registry and the list of issuers can have changed since the last step.
+  if (!(await allowedTargets(env, session)).some(({ id }) => id === order.target.id)) throw new Error("Unknown route.");
+  const passkeys = requirePasskeyService(env, session);
+  const restToken = await signToken(rest, env.SIGNATURE_STATE_SECRET);
+  const { login, id } = order.target;
+  const subject = { repo: session.repo, login, id };
+  let code: string;
+  try {
+    await passkeys.verifySigning(passkeyUser(session), orderStatement(session), String(form.get("credential") || ""));
+    code = await setupCodes(env, session).issue(id, { login: session.signer_login, id: session.signer_id }, session.nonce);
+  } catch (error) {
+    await reportEvent(env, subjectOf(session), "passkey_failed");
+    return setupPage(env, rest, restToken, { problem: errorText(error) });
+  }
+  if (order.remove_passkeys) {
+    await passkeys.removeAll({ login, id });
+    await reportEvent(env, subject, "passkeys_revoked", session.signer_login);
+  }
+  await reportEvent(env, subject, "setup_code_issued", session.signer_login);
+  return html(setupPages.renderCodePage({
+    code,
+    order,
+    setupUrl: `${stripTrailingSlash(env.PUBLIC_BASE_URL)}/setup?repo=${session.repo}`,
+    workerVersion: resolveWorkerVersion(env),
+  }));
+}
+
 /** The registry entry of a signer. A login can be taken over by someone else, the account ID cannot. */
 async function requireRegisteredSigner(
   env: Env,
@@ -1131,13 +1432,21 @@ async function requireRegisteredSigner(
   login: string,
   id: number
 ): Promise<{ fullName: string; jobTitle: string }> {
-  const profile = record.reader.signerProfile(login);
+  return requireRegistered(env, record.reader, { ...ctx, login, id }, record.reader.isStrictAt(Date.now()));
+}
+
+async function requireRegistered(env: Env, reader: EvidenceReader, subject: EventSubject, strict: boolean): Promise<{ fullName: string; jobTitle: string }> {
+  const { login, id } = subject;
+  const profile = reader.signerProfile(login);
   const fullName = String(profile?.full_name || "").trim();
   if (!fullName) {
     throw new Error(`Missing full_name for @${login} in matrices/signer_registry.json. Signature cannot proceed.`);
   }
+  if (strict && !profile?.github_id) {
+    throw new Error(`Missing github_id for @${login} in matrices/signer_registry.json. Strict mode needs it.`);
+  }
   if (profile?.github_id && Number(profile.github_id) !== id) {
-    await reportEvent(env, { ctx, signer_login: login, signer_id: id }, "account_mismatch");
+    await reportEvent(env, subject, "account_mismatch");
     throw new Error(`The GitHub account @${login} does not match the github_id in matrices/signer_registry.json.`);
   }
   return { fullName, jobTitle: String(profile?.job_title || "").trim() };
@@ -1863,6 +2172,16 @@ function classifyError(error: unknown): ErrorPresentation {
     };
   }
 
+  if (normalized.includes("strict mode is off")) {
+    return {
+      status: 404,
+      title: "No setup needed",
+      summary: "This repository does not use strict mode, so there are no setup codes. You set up your PIN or passkey when you sign.",
+      nextSteps: ["Open your signature link in the GitHub request comment."],
+      technicalDetails: details,
+    };
+  }
+
   if (normalized.includes("edited after it was posted")) {
     return {
       status: 409,
@@ -1915,6 +2234,7 @@ function classifyError(error: unknown): ErrorPresentation {
     normalized.includes("missing required repository access configuration") ||
     normalized.includes("missing required kv binding") ||
     normalized.includes("attestation_signing_key") ||
+    normalized.includes("missing github_id") ||
     normalized.includes("signature_trust.json")
   ) {
     return {
@@ -2250,25 +2570,19 @@ function renderPinSetupPage(
 }
 
 /** What the signature covers. Shown wherever the signer can confirm. */
-function renderSignedContent({ ctx, record_title, full_name, signer_login }: PinSessionState): string {
+function renderSignedContent(session: PinSessionState): string {
+  return renderFacts(signedContentRows(session));
+}
+
+function signedContentRows({ ctx, record_title, full_name, signer_login }: PinSessionState): string[][] {
   const type = ctx.record_type === "issue" ? "Issue" : "Pull Request";
-  const rows = [
+  return [
     ["You are signing", record_title],
     [`Repository / ${type}`, `${ctx.repo} #${ctx.pr}`],
     ["Signer", `${full_name} (@${signer_login})`],
     ["Role / Meaning", `${ctx.role} / ${ctx.meaning}`],
     ["Record hash", ctx.hash],
   ];
-  return rows.map(([label, value]) => `<div class="k">${escapeHtml(label)}</div><div class="v">${escapeHtml(value)}</div>`).join("\n        ");
-}
-
-function renderMessage({ notice, problem }: SigningPageOptions): string {
-  if (problem) {
-    return `<p role="alert" style="background:#fdecea;border:1px solid #efc3bb;border-radius:10px;padding:10px;color:#8d2f25;">${escapeHtml(problem)}</p>`;
-  }
-  return notice
-    ? `<p role="status" style="background:#eaf7ee;border:1px solid #b9dfc4;border-radius:10px;padding:10px;color:#1d5b31;">${escapeHtml(notice)}</p>`
-    : "";
 }
 
 /** Adds this device, and removes the signer's passkeys if there are any. */
@@ -2521,13 +2835,4 @@ function renderErrorPage(input: ErrorPresentation, workerVersion: string): strin
   </div>
 </body>
 </html>`;
-}
-
-function escapeHtml(value: string): string {
-  return value
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/\"/g, "&quot;")
-    .replace(/'/g, "&#39;");
 }

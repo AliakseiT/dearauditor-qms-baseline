@@ -33,6 +33,7 @@ On Cloudflare, Google Cloud, and AWS the provider patches the runtime. On Azure 
 - `POST /pin/complete`
 - `POST /api/pin/status`
 - `POST /passkey/complete`, `POST /passkey/enrol`, `POST /passkey/remove` (only when passkeys are enabled)
+- `GET /setup?repo=<owner/repo>`, `POST /setup/start`, `/setup/code`, `/setup/order`, `/setup/issue` (only in [strict mode](#strict-mode))
 
 ## Runtime Configuration
 
@@ -125,8 +126,8 @@ To get important events right away, name a GitHub issue in `matrices/signature_t
 ```
 
 - Use an issue in a **private** repository, and install the QMS GitHub App on it.
-- It gets: paused PIN entry, new PINs, added and removed passkeys, and a login that belongs to another GitHub account than the registered one.
-- PINs never appear in either log.
+- It gets: paused entry, new PINs, added and removed passkeys, setup codes in strict mode, and a login that belongs to another GitHub account than the registered one.
+- PINs and setup codes never appear in either log.
 
 ## Setup After GitHub Login
 
@@ -134,7 +135,7 @@ The PIN or passkey confirms that the signer is present and means to sign at that
 
 This keeps signing simple. Each attestation records when the PIN or passkey in use was set up (`pin_set_at`, or `credential_enrolled_at` under `passkey`), so one set up just before a signature is visible on that signature. The [security log](#security-log) has every change.
 
-Decide in your own `SOP-006` validation whether this is enough for your records. Two-factor authentication on GitHub and locked screens reduce the risk.
+Decide in your own `SOP-006` validation whether this is enough for your records. Two-factor authentication on GitHub and locked screens reduce the risk. If it is not enough, turn on [strict mode](#strict-mode).
 
 ## Passkeys
 
@@ -180,6 +181,66 @@ A passkey attestation differs from a PIN attestation in these fields:
 
 - Validate the change under `SOP-006`, and set repository variable `SIGNATURE_PASSKEY_ENABLED=true` for the deploy workflows, or `PASSKEY_ENABLED=true` on a Docker host.
 - Settle on the final hostname. Passkeys are bound to the host in `PUBLIC_BASE_URL`; after a change of host, signers add their passkeys again or use a PIN.
+
+## Strict Mode
+
+Strict mode is for repositories that need more than the default, for example because an auditor asks for signatures that nobody can set up with only an open GitHub session (21 CFR 11.200(a)(3)). It is off until a repository turns it on.
+
+What changes:
+
+- Signers confirm with a passkey. There is no PIN, and `PASSKEY_ENABLED` does not matter.
+- A GitHub login is not enough to add a passkey. The signer also needs a setup code.
+- Only signatures made this way count, in the service and in the workflows.
+
+Signing itself stays the same: log in with GitHub, then confirm with the face, fingerprint, or device passcode. The code is needed once per device and year.
+
+**Setup codes** come from one of three sources, and each attestation names the one that was used (`passkey.enrolment`):
+
+| Source | For |
+|---|---|
+| Another signer in `setup_code_issuers`, who first checks who the person is | New signers, lost devices, passkeys that ended |
+| The signer's own passkey | Another device, or a passkey that ends within 30 days |
+| `first_setup_codes` in the trust file, approved in a pull request | The first issuer, who has nobody to ask yet |
+
+Codes are created at `https://<your address>/setup?repo=<owner/repo>`. A code works once, for one signer, for 72 hours, and entry pauses after 5 wrong ones. For a lost device, the issuer can end the signer's current passkeys in the same step.
+
+**Turn it on:**
+
+1. Set up a [signing key](#signing-key) and a [security log](#security-log).
+2. Add `github_id` to every signer in `matrices/signer_registry.json` (`gh api users/<login> --jq .id`).
+3. Create the code for the first issuer. Keep the first line private, and put the second one in the trust file:
+
+   ```bash
+   code=$(openssl rand -hex 16); echo "$code"; printf %s "$code" | shasum -a 256
+   ```
+
+4. Add the entry to `matrices/signature_trust.json` in a pull request, with a `from` some days ahead:
+
+   ```json
+   "owner/repo": {
+     "signing_keys": [],
+     "security_log": "owner/private-repo#1",
+     "strict_mode": {
+       "from": "2027-02-01T00:00:00Z",
+       "setup_code_issuers": ["alice", "bob"],
+       "first_setup_codes": { "alice": "<the second line>" }
+     }
+   }
+   ```
+
+   Keep your existing `signing_keys` entries.
+5. After the merge, the first issuer opens the setup page, enters the first code, and adds a passkey. Then they create codes for the other signers. Everyone can do this before `from`.
+6. Remove `first_setup_codes` again.
+
+**Know before you turn it on:**
+
+- You need at least two people. Name two issuers, so that one can help the other after a lost device.
+- Earlier signatures stay valid. Open requests that were partly signed before `from` keep those signatures; the missing ones need strict mode.
+- Do not remove `strict_mode` or move `from` later without a reason on record. Earlier strict signatures stay valid either way.
+- Strict passkeys belong to one repository. After a rename, signers set them up again.
+- A passkey can sync to the signer's other devices, for example through iCloud Keychain. The attestation records this (`credential_backed_up`).
+- An issuer who gets into a signer's open GitHub session can create a code, add a passkey, and sign as that person. Choose issuers accordingly. Each code and passkey is logged, and with a [security log](#security-log) the signer is mentioned there, which notifies them if they can read that issue.
+- The people who can deploy the service or change its secrets stay outside these checks. Limit and review that access.
 
 ## GitHub OAuth App
 

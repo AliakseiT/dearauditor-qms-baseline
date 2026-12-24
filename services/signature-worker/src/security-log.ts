@@ -10,9 +10,11 @@ export interface SecurityEvent {
   record_number?: number;
   user_id: string;
   actor_id: number;
+  /** The person who did this for the signer. */
+  issued_by?: string;
 }
 
-/** What people read in the security log issue, after the name of the signer. Empty: only in the platform log. */
+/** What people read in the security log issue, after the name of the signer. {by} is who did it for them. Empty: only in the platform log. */
 export const EVENT_TEXTS = {
   pin_failed: "",
   pin_paused: "entered a wrong PIN 5 times. PIN entry is paused for 15 minutes.",
@@ -20,6 +22,10 @@ export const EVENT_TEXTS = {
   passkey_failed: "",
   passkey_added: "added a passkey.",
   passkeys_removed: "removed all their passkeys.",
+  passkeys_revoked: "can no longer sign with earlier passkeys. {by} removed them.",
+  setup_code_issued: "got a setup code for a passkey from {by}.",
+  setup_code_failed: "",
+  setup_code_paused: "entered a wrong setup code 5 times. Entry is paused for 15 minutes.",
   account_mismatch: "tried to sign, but this GitHub account is not the one in the signer registry. Someone else may have taken over the login.",
 } as const;
 
@@ -34,7 +40,7 @@ export function parseIssue(setting: string): { repo: string; number: string } {
 
 export function formatEvent(event: SecurityEvent & { time: string; service_version: string }): string {
   return [
-    `@${event.user_id} ${EVENT_TEXTS[event.event]}`,
+    `@${event.user_id} ${EVENT_TEXTS[event.event].replace("{by}", `@${event.issued_by}`)}`,
     "",
     "If this was not expected, tell the QMS administrator now.",
     "",

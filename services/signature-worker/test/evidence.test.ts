@@ -1,9 +1,9 @@
 import assert from "node:assert/strict";
-import { createHash, generateKeyPairSync, verify } from "node:crypto";
+import { verify } from "node:crypto";
 import { createRequire } from "node:module";
 import { afterEach, beforeEach, describe, test } from "node:test";
 import { EvidenceReader, type IssueComment, type RepositoryTrust, type SignerProfile } from "../src/evidence.ts";
-import { HASH, PLATFORMS, REGISTRY, REPO, TRUST, hiddenField, login, makeVars, sha256, type Service } from "./helpers.ts";
+import { HASH, PLATFORMS, REGISTRY, REPO, TRUST, hiddenField, login, makeVars, newKey, sha256, type Service } from "./helpers.ts";
 
 const require = createRequire(import.meta.url);
 const scripts = "../../../.github/scripts";
@@ -28,13 +28,6 @@ describe("the service and the workflows accept the same attestations", () => {
   for (const example of ACCEPTED) test(`accepts ${example.name}`, async () => assert.deepEqual(await signers(example), ["alice"]));
   for (const example of REJECTED) test(`rejects ${example.name}`, async () => assert.deepEqual(await signers(example), []));
 });
-
-function newKey() {
-  const { privateKey, publicKey } = generateKeyPairSync("ec", { namedCurve: "P-256" });
-  const kid = createHash("sha256").update(publicKey.export({ type: "spki", format: "der" })).digest("base64url");
-  const pem = privateKey.export({ type: "pkcs8", format: "pem" }).toString();
-  return { pem, publicKey, kid, entry: { kid, public_key_pem: publicKey.export({ type: "spki", format: "pem" }).toString(), valid_from: "1970-01-01T00:00:00Z" } };
-}
 
 const trustFile = (...signing_keys: object[]) => ({ schema_version: 1, repositories: { [REPO.toUpperCase()]: { signing_keys } } });
 
