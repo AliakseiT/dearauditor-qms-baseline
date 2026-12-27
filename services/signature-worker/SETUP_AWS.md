@@ -22,7 +22,7 @@ DynamoDB TTL deletion can lag by a few days. It is cleanup only: the service rej
 - An AWS account, and a CLI session that can administer it.
 - `aws`, `gh`, `jq`, and `zip`, with `gh` signed in.
 - The GitHub OAuth App and GitHub App from [`SETUP.md`](./SETUP.md) sections 1 and 3.
-- `services/signature-worker/.env.local` with `GITHUB_OAUTH_CLIENT_ID`, `GITHUB_OAUTH_CLIENT_SECRET`, `QMS_BOT_APP_PRIVATE_KEY`, `SIGNATURE_STATE_SECRET`, and `PIN_PEPPER`. Generate the last two with `openssl rand -hex 32`.
+- `services/signature-worker/.env.local` with `GITHUB_OAUTH_CLIENT_ID`, `GITHUB_OAUTH_CLIENT_SECRET`, `QMS_BOT_APP_PRIVATE_KEY`, `SIGNATURE_STATE_SECRET`, `PIN_PEPPER`, and `ATTESTATION_SIGNING_KEY`. Generate the two before the last with `openssl rand -hex 32`, and the last as described in [`README.md`](./README.md#signing-key).
 - A region. Settle data residency under `SOP-023` first.
 
 ## Deploy

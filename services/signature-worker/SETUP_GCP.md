@@ -22,7 +22,7 @@ Firestore TTL deletion can lag by about a day. It is cleanup only: the service r
 - A Google Cloud project with billing, and an account that can administer it.
 - `gcloud` and `gh`, both signed in.
 - The GitHub OAuth App and GitHub App from [`SETUP.md`](./SETUP.md) sections 1 and 3.
-- `services/signature-worker/.env.local` with `GITHUB_OAUTH_CLIENT_ID`, `GITHUB_OAUTH_CLIENT_SECRET`, `QMS_BOT_APP_PRIVATE_KEY`, `SIGNATURE_STATE_SECRET`, and `PIN_PEPPER`. Generate the last two with `openssl rand -hex 32`.
+- `services/signature-worker/.env.local` with `GITHUB_OAUTH_CLIENT_ID`, `GITHUB_OAUTH_CLIENT_SECRET`, `QMS_BOT_APP_PRIVATE_KEY`, `SIGNATURE_STATE_SECRET`, `PIN_PEPPER`, and `ATTESTATION_SIGNING_KEY`. Generate the two before the last with `openssl rand -hex 32`, and the last as described in [`README.md`](./README.md#signing-key).
 - A region. The Firestore location cannot be changed later, so settle data residency under `SOP-023` first.
 
 ## Deploy

@@ -4,6 +4,7 @@ on:
   pull_request:
     paths:
       - services/signature-worker/**
+      - .github/scripts/signature-*.js
       - .github/workflows/1.7_signature_service_checks.yml
       - .github/workflows/4.[1345]_deploy_*.yml
 

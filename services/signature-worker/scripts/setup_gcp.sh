@@ -30,7 +30,8 @@ It does not deploy the service and does not change GitHub settings.
 The Firestore location cannot be changed later: choose the region for data residency.
 
 Secret values are read from the env file (default: services/signature-worker/.env.local):
-  GITHUB_OAUTH_CLIENT_SECRET, QMS_BOT_APP_PRIVATE_KEY, SIGNATURE_STATE_SECRET, PIN_PEPPER
+  GITHUB_OAUTH_CLIENT_SECRET, QMS_BOT_APP_PRIVATE_KEY, SIGNATURE_STATE_SECRET, PIN_PEPPER,
+  ATTESTATION_SIGNING_KEY
 Existing secrets are left unchanged. --dry-run prints the changes without making them.
 USAGE
 }
@@ -123,6 +124,7 @@ create_secret signature-oauth-client-secret GITHUB_OAUTH_CLIENT_SECRET
 create_secret signature-app-private-key QMS_BOT_APP_PRIVATE_KEY
 create_secret signature-state-secret SIGNATURE_STATE_SECRET
 create_secret signature-pin-pepper PIN_PEPPER
+create_secret signature-attestation-key ATTESTATION_SIGNING_KEY
 
 echo "== Workload Identity"
 exists iam workload-identity-pools describe "$POOL" --location=global ||

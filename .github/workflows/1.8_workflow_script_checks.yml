@@ -33,5 +33,5 @@ jobs:
 
       - name: Test the Python scripts
         run: |
-          python -m pip install --quiet pytest pyyaml
+          python -m pip install --quiet pytest pyyaml fpdf2 pypdf
           python -m pytest -q scripts/tests

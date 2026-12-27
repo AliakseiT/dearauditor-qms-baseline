@@ -31,7 +31,8 @@ You need the Owner role on the subscription or resource group, because the scrip
 grants access to the two identities.
 
 Secret values are read from the env file (default: services/signature-worker/.env.local):
-  GITHUB_OAUTH_CLIENT_SECRET, QMS_BOT_APP_PRIVATE_KEY, SIGNATURE_STATE_SECRET, PIN_PEPPER
+  GITHUB_OAUTH_CLIENT_SECRET, QMS_BOT_APP_PRIVATE_KEY, SIGNATURE_STATE_SECRET, PIN_PEPPER,
+  ATTESTATION_SIGNING_KEY
 Existing secrets are left unchanged. --dry-run prints the changes without making them.
 USAGE
 }
@@ -177,6 +178,7 @@ create_secret oauth-client-secret GITHUB_OAUTH_CLIENT_SECRET
 create_secret app-private-key QMS_BOT_APP_PRIVATE_KEY
 create_secret state-secret SIGNATURE_STATE_SECRET
 create_secret pin-pepper PIN_PEPPER
+create_secret attestation-key ATTESTATION_SIGNING_KEY
 
 echo "== Container registry"
 exists acr show --name "$REGISTRY" --resource-group "$GROUP" ||

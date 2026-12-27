@@ -1,3 +1,13 @@
+import { SigningKey } from "./attestation.ts";
+import {
+  EvidenceReader,
+  sha256Hex,
+  type Attestation,
+  type IssueComment,
+  type RepositoryTrust,
+  type SignatureRequest,
+  type SignerProfile,
+} from "./evidence.ts";
 import { PASSKEY_SCRIPT } from "./passkey-page.ts";
 import { PasskeyService, type PasskeyUser } from "./passkey.ts";
 import type { PinStore } from "./pin-store.ts";
@@ -19,7 +29,19 @@ export interface Env {
   GITHUB_API_BASE_URL?: string;
   /** "true" offers passkeys next to the PIN. Off by default: enable after validation. */
   PASSKEY_ENABLED?: string;
+  /** P-256 private key (PKCS#8 PEM) that signs attestations. Needed once the trust file of the repository lists a key. */
+  ATTESTATION_SIGNING_KEY?: string;
   PIN_KV: PinStore;
+}
+
+/** A record and its signature request, as they are on GitHub at the time of the call. */
+interface SigningRecord {
+  token: string;
+  title: string;
+  comments: IssueComment[];
+  request: SignatureRequest;
+  reader: EvidenceReader;
+  signingKey: SigningKey | null;
 }
 
 interface SignatureContext {
@@ -36,12 +58,6 @@ interface SignatureContext {
   exp: string;
 }
 
-interface SignatureRequestSigner {
-  signer: string;
-  role: string;
-  signature_index: string;
-}
-
 interface OAuthState {
   type: "oauth";
   provider: string;
@@ -53,6 +69,7 @@ interface OAuthState {
 
 interface PinSessionState {
   type: "pin_session";
+  record_title: string;
   full_name: string;
   ctx: SignatureContext;
   signer_login: string;
@@ -93,29 +110,6 @@ interface GithubUser {
   name?: string | null;
 }
 
-interface IssueComment {
-  id: number;
-  html_url: string;
-  body?: string;
-  created_at?: string;
-  updated_at?: string;
-  user?: { login?: string; type?: string };
-  performed_via_github_app?: { id?: number; client_id?: string } | null;
-}
-
-interface SignatureRequestMeta {
-  commentId: number;
-  commentUrl: string;
-  hash: string;
-  hashScope: string;
-  recordType: string;
-  meaning: string;
-  roles: string[];
-  eligibleSigners: string[];
-  requiredSignatures: string;
-  signerRequests: SignatureRequestSigner[];
-}
-
 interface PinRecord {
   version: "2";
   github_user_id: number;
@@ -145,16 +139,6 @@ interface ErrorPresentation {
   technicalDetails?: string;
 }
 
-interface ExistingAttestation {
-  attestation_id: string;
-  comment_body: string;
-  comment_url: string;
-}
-
-interface MatchingAttestation extends ExistingAttestation {
-  user_id: string;
-}
-
 const JSON_HEADERS = { "content-type": "application/json; charset=utf-8" };
 const HTML_HEADERS = { "content-type": "text/html; charset=utf-8" };
 const PIN_TTL_SECONDS = 5184000; // 60 days
@@ -182,6 +166,10 @@ export async function handleRequest(request: Request, env: Env): Promise<Respons
     // Cloud Run reserves paths ending in "z", so /health is the portable name.
     if (path === "/healthz" || path === "/health") {
       return json({ ok: true, service: "signature-worker", version: workerVersion });
+    }
+    if (path === "/.well-known/signature-keys.json" && request.method === "GET") {
+      const key = await loadSigningKey(env);
+      return json({ keys: key ? [{ kid: key.kid, public_key_pem: key.public_key_pem }] : [] });
     }
     if (path === "/") {
       return html(renderLandingPage(env.PUBLIC_BASE_URL || url.origin, workerVersion), 200);
@@ -235,15 +223,14 @@ async function handleSignPage(request: Request, env: Env): Promise<Response> {
     env
   );
 
-  let context: SignatureContext;
   if (hasLegacySignedContextParams(url.searchParams)) {
     throw new Error("Legacy signing link expired. A new signature request is required.");
   }
   const locator = parseRequestLocatorFromParams(url.searchParams);
-  context = await resolveCurrentContextForSigner(locator.repo, locator.pr, locator.signer, locator.role, env);
+  const { context, title } = await resolveCurrentContextForSigner(locator.repo, locator.pr, locator.signer, locator.role, env);
 
   return html(
-    renderSignPage(context, provider, env.PUBLIC_BASE_URL, resolveWorkerVersion(env)),
+    renderSignPage(context, title, provider, env.PUBLIC_BASE_URL, resolveWorkerVersion(env)),
     200
   );
 }
@@ -257,12 +244,11 @@ async function handleAuthStart(request: Request, env: Env): Promise<Response> {
     env
   );
 
-  let context: SignatureContext;
   if (hasLegacySignedContextFormData(form)) {
     throw new Error("Legacy signing link expired. A new signature request is required.");
   }
   const locator = requestLocatorFromFormData(form);
-  context = await resolveCurrentContextForSigner(locator.repo, locator.pr, locator.signer, locator.role, env);
+  const { context } = await resolveCurrentContextForSigner(locator.repo, locator.pr, locator.signer, locator.role, env);
 
   const state: OAuthState = {
     type: "oauth",
@@ -321,21 +307,12 @@ async function handleAuthCallback(request: Request, env: Env): Promise<Response>
     );
   }
 
-  const repoToken = await resolveRepoAccessToken(state.ctx.repo, env);
-  const requestMeta = await resolveLatestRequestComment(state.ctx.repo, Number.parseInt(state.ctx.pr, 10), repoToken, env);
-  validateRequestAgainstContext(requestMeta, state.ctx);
+  const record = await loadRecord(state.ctx.repo, state.ctx.pr, env);
+  validateRequestAgainstContext(record.request, state.ctx);
+  const signer = requireRegisteredSigner(record.reader, signerLogin, Number(user.id || 0));
+  const registryFullName = signer.fullName;
 
-  const signerProfile = await readSignerProfile(state.ctx.repo, signerLogin, repoToken, env);
-  const registryFullName = String(signerProfile.full_name || "").trim();
-  if (!registryFullName) {
-    throw new Error(
-      `Missing full_name for @${signerLogin} in matrices/signer_registry.json. Signature cannot proceed.`
-    );
-  }
-
-  const matches = await listMatchingAttestations(state.ctx, repoToken, env);
-  const duplicate = findAttestationForSigner(matches, signerLogin);
-  assertSignatureCapNotReached(matches, duplicate, state.ctx);
+  const duplicate = await findSignature(record, state.ctx, signerLogin);
   if (duplicate) {
     const repostToken = await signToken(buildRepostSessionState(state.ctx, signerLogin, registryFullName, duplicate.attestation_id), env.SIGNATURE_STATE_SECRET);
     if (apiMode || wantsJson(request)) {
@@ -369,13 +346,14 @@ async function handleAuthCallback(request: Request, env: Env): Promise<Response>
 
   const sessionState: PinSessionState = {
     type: "pin_session",
+    record_title: record.title,
     full_name: registryFullName,
     ctx: state.ctx,
     signer_login: signerLogin,
     signer_id: Number(user.id || 0),
-    signer_job_title: String(signerProfile.job_title || "").trim(),
-    request_comment_id: requestMeta.commentId,
-    request_comment_url: requestMeta.commentUrl,
+    signer_job_title: signer.jobTitle,
+    request_comment_id: record.request.commentId,
+    request_comment_url: record.request.commentUrl,
     auth_method: "GitHub OAuth App (identity) + QMS PIN",
     iat: nowEpoch(),
     exp_state: nowEpoch() + 10 * 60,
@@ -412,7 +390,7 @@ async function signingPage(env: Env, session: PinSessionState, sessionToken: str
   const pinStatus = await getPinStatus(env, session.signer_id, session.signer_login);
   const passkeys = passkeyService(env);
   const passkeyCount = passkeys ? await passkeys.count(user) : 0;
-  const signingOptions = passkeys && passkeyCount > 0 ? await passkeys.signingOptions(user, sessionToken) : null;
+  const signingOptions = passkeys && passkeyCount > 0 ? await passkeys.signingOptions(user, signingStatement(session)) : null;
   const passkeyPanel = passkeys
     ? renderPasskeyPanel(await passkeys.enrolmentOptions(user, session.full_name, sessionToken), passkeyCount, sessionToken)
     : "";
@@ -483,7 +461,7 @@ async function handlePasskeyComplete(request: Request, env: Env): Promise<Respon
   const form = await request.formData();
   const sessionToken = String(form.get("session_token") || "").trim();
   const session = await readPinSession(sessionToken, env);
-  const passkey = await passkeys.verifySigning(passkeyUser(session), sessionToken, String(form.get("credential") || ""));
+  const passkey = await passkeys.verifySigning(passkeyUser(session), signingStatement(session), String(form.get("credential") || ""));
   return recordSignature(request, form, env, session, {
     mode: "signature_service_github_oauth_passkey",
     authMethod: "GitHub OAuth App (identity) + QMS passkey (WebAuthn, device user verification)",
@@ -527,6 +505,24 @@ function passkeyUser(session: PinSessionState): PasskeyUser {
   return { id: session.signer_id, login: session.signer_login };
 }
 
+/** What the signer confirms. A passkey signs the hash of this text, so it is part of the evidence. */
+function signingStatement(session: PinSessionState): string {
+  return JSON.stringify({
+    type: "qms-signature-statement",
+    version: 1,
+    repository: session.ctx.repo,
+    record_type: session.ctx.record_type,
+    record_number: Number.parseInt(session.ctx.pr, 10),
+    target_hash: session.ctx.hash,
+    target_hash_scope: session.ctx.hash_scope,
+    meaning_of_signature: session.ctx.meaning,
+    signer_role: session.ctx.role,
+    user_id: session.signer_login,
+    actor_id: session.signer_id,
+    nonce: session.nonce,
+  });
+}
+
 async function readPinSession(sessionToken: string, env: Env): Promise<PinSessionState> {
   if (!sessionToken) {
     throw new Error("Missing signature PIN session token.");
@@ -541,7 +537,11 @@ async function readPinSession(sessionToken: string, env: Env): Promise<PinSessio
   return session;
 }
 
-/** Posts the attestation for a confirmed signer, or reports the one already on record. */
+/**
+ * Posts the attestation for a confirmed signer, or reports the one already on
+ * record. The session can be some minutes old, so the request, the record, and
+ * the registry entry of the signer are read again.
+ */
 async function recordSignature(
   request: Request,
   form: FormData,
@@ -550,10 +550,10 @@ async function recordSignature(
   factor: SignatureFactor
 ): Promise<Response> {
   const { pinStatus } = factor;
-  const repoToken = await resolveRepoAccessToken(session.ctx.repo, env);
-  const matches = await listMatchingAttestations(session.ctx, repoToken, env);
-  const duplicate = findAttestationForSigner(matches, session.signer_login);
-  assertSignatureCapNotReached(matches, duplicate, session.ctx);
+  const record = await loadRecord(session.ctx.repo, session.ctx.pr, env);
+  validateRequestAgainstContext(record.request, session.ctx);
+  requireRegisteredSigner(record.reader, session.signer_login, session.signer_id);
+  const duplicate = await findSignature(record, session.ctx, session.signer_login);
   let attestationId = duplicate?.attestation_id || "";
   let timestamp = new Date().toISOString();
   let alreadySigned = Boolean(duplicate);
@@ -563,7 +563,8 @@ async function recordSignature(
 
   if (!duplicate) {
     const attestation = {
-      version: "PART11-CF-WORKER-V2",
+      version: "PART11-CF-WORKER-V3",
+      service_version: resolveWorkerVersion(env),
       mode: factor.mode,
       repository: session.ctx.repo,
       record_type: session.ctx.record_type,
@@ -594,16 +595,18 @@ async function recordSignature(
     };
     attestationId = attestation.attestation_id;
 
+    const payload = JSON.stringify(attestation, null, 2);
     const body = [
       "<!-- SIGNATURE_ATTESTATION_V1 -->",
       "```json",
-      JSON.stringify(attestation, null, 2),
+      payload,
       "```",
+      ...(record.signingKey ? ["<!-- SIGNATURE_JWS_V1", await record.signingKey.sign(payload), "-->"] : []),
     ].join("\n");
 
     await githubPost(
       `/repos/${session.ctx.repo}/issues/${session.ctx.pr}/comments`,
-      repoToken,
+      record.token,
       { body },
       env
     );
@@ -681,11 +684,10 @@ async function handleAttestationRepost(request: Request, env: Env): Promise<Resp
     throw new Error("Attestation repost session expired. Restart from the latest record link.");
   }
 
-  const repoToken = await resolveRepoAccessToken(session.ctx.repo, env);
-  const requestMeta = await resolveLatestRequestComment(session.ctx.repo, Number.parseInt(session.ctx.pr, 10), repoToken, env);
-  validateRequestAgainstContext(requestMeta, session.ctx);
+  const record = await loadRecord(session.ctx.repo, session.ctx.pr, env);
+  validateRequestAgainstContext(record.request, session.ctx);
 
-  const existing = await findExistingAttestation(session.ctx, session.signer_login, repoToken, env);
+  const existing = await findSignature(record, session.ctx, session.signer_login);
   if (!existing) {
     throw new Error("Existing attestation not found. Restart signing from the latest record link.");
   }
@@ -695,7 +697,7 @@ async function handleAttestationRepost(request: Request, env: Env): Promise<Resp
 
   await githubPost(
     `/repos/${session.ctx.repo}/issues/${session.ctx.pr}/comments`,
-    repoToken,
+    record.token,
     { body: existing.comment_body },
     env
   );
@@ -872,66 +874,7 @@ async function exchangeGithubCode(code: string, env: Env): Promise<string> {
   return payload.access_token;
 }
 
-async function resolveLatestRequestComment(repo: string, prNumber: number, token: string, env: Env): Promise<SignatureRequestMeta> {
-  const comments = await listComments(repo, prNumber, token, env);
-  const requestMarkers = [
-    "<!-- signature-request -->",
-    "<!-- signature-native-signature-request -->",
-    "<!-- part11-signature-request -->",
-    "<!-- part11-native-signature-request -->",
-  ];
-
-  const requestComments = comments
-    .filter((c) => {
-      const body = c.body || "";
-      return requestMarkers.some((marker) => body.includes(marker)) && isTrustedComment(c, env);
-    })
-    .sort((a, b) => Date.parse(a.created_at || "") - Date.parse(b.created_at || ""));
-  if (requestComments.length === 0) {
-    throw new Error(`No signature request comment found on PR #${prNumber}.`);
-  }
-
-  const latest = requestComments[requestComments.length - 1];
-  if (isEdited(latest)) {
-    throw new Error(`The signature request was edited after it was posted: ${latest.html_url}`);
-  }
-  const body = latest.body || "";
-  const hiddenMeta = parseHiddenRequestContext(body);
-
-  const hash = hiddenMeta?.hash || extractOne(body, /Target hash \([^)]+\):\s*`([a-f0-9]{64})`/i, "target hash");
-  const meaning =
-    hiddenMeta?.meaning ||
-    extractOne(body, /Meaning of signature:\s*\*\*([^*]+)\*\*/i, "meaning of signature");
-  const rolesRaw = hiddenMeta?.signers.map((x) => x.role).filter(Boolean).join(", ") ||
-    extractOne(body, /Designated signatory role\(s\):\s*\*\*([^*]+)\*\*/i, "signer roles");
-  const eligibleRaw = hiddenMeta?.signers.map((x) => `@${x.signer}`).join(", ") ||
-    extractOne(body, /Eligible signers:\s*\*\*([^*]+)\*\*/i, "eligible signers");
-  const requiredSignatures = hiddenMeta?.required_signatures || parseRequiredSignatures(body);
-
-  const roles = rolesRaw
-    .split(/[;,]/)
-    .map((x) => x.trim())
-    .filter(Boolean);
-  const eligibleSigners = Array.from(eligibleRaw.matchAll(/@([A-Za-z0-9-]+)/g)).map((m) => m[1].toLowerCase());
-  const signerRequests = hiddenMeta && hiddenMeta.signers.length > 0
-    ? hiddenMeta.signers
-    : parseSignerRequests(body, roles);
-
-  return {
-    commentId: Number(latest.id),
-    commentUrl: String(latest.html_url || ""),
-    hash,
-    hashScope: hiddenMeta?.hash_scope || "signature_scope",
-    recordType: hiddenMeta?.record_type || "pull_request",
-    meaning,
-    roles,
-    eligibleSigners,
-    requiredSignatures,
-    signerRequests,
-  };
-}
-
-function validateRequestAgainstContext(meta: SignatureRequestMeta, ctx: SignatureContext): void {
+function validateRequestAgainstContext(meta: SignatureRequest, ctx: SignatureContext): void {
   if (meta.hash !== ctx.hash) {
     const expected = `${ctx.hash.slice(0, 12)}...`;
     const actual = `${meta.hash.slice(0, 12)}...`;
@@ -960,81 +903,13 @@ function validateRequestAgainstContext(meta: SignatureRequestMeta, ctx: Signatur
   }
 }
 
-function parseRequiredSignatures(body: string): string {
-  const match = String(body || "").match(/Required signatures:\s*\*\*([0-9]+)\*\*/i);
-  const value = match ? String(match[1] || "").trim() : "1";
-  return /^\d+$/.test(value) ? value : "1";
-}
-
-function parseSignerRequests(body: string, fallbackRoles: string[]): SignatureRequestSigner[] {
-  return Array.from(String(body || "").matchAll(/^- @([A-Za-z0-9-]+)(?: \(([^)]+)\))?: /gm))
-    .map((match, index) => ({
-      signer: String(match[1] || "").trim().toLowerCase(),
-      role: String(match[2] || fallbackRoles[index] || fallbackRoles[0] || "").trim(),
-      signature_index: String(index + 1),
-    }))
-    .filter((entry) => entry.signer);
-}
-
-function parseHiddenRequestContext(body: string): {
-  hash: string;
-  hash_scope: string;
-  record_type: string;
-  meaning: string;
-  required_signatures: string;
-  signers: SignatureRequestSigner[];
-} | null {
-  const match = String(body || "").match(/<!--\s*SIGNATURE_REQUEST_CONTEXT_V1\s*([\s\S]*?)-->/i);
-  if (!match || !match[1]) {
-    return null;
-  }
-
-  try {
-    const payload = JSON.parse(match[1].trim()) as {
-      hash?: string;
-      hash_scope?: string;
-      record_type?: string;
-      meaning?: string;
-      required_signatures?: string | number;
-      signers?: Array<{ signer?: string; role?: string; signature_index?: string | number }>;
-    };
-    const hash = String(payload.hash || "").trim().toLowerCase();
-    const hashScope = String(payload.hash_scope || "").trim().toLowerCase() || "signature_scope";
-    const recordType = String(payload.record_type || "").trim().toLowerCase() || "pull_request";
-    const meaning = String(payload.meaning || "").trim();
-    const requiredSignatures = String(payload.required_signatures || "1").trim();
-    const signers = Array.isArray(payload.signers)
-      ? payload.signers
-          .map((entry, index) => ({
-            signer: String(entry?.signer || "").trim().toLowerCase(),
-            role: String(entry?.role || "").trim(),
-            signature_index: String(entry?.signature_index || index + 1).trim(),
-          }))
-          .filter((entry) => entry.signer)
-      : [];
-    if (!/^[a-f0-9]{64}$/.test(hash) || !meaning || !/^\d+$/.test(requiredSignatures)) {
-      return null;
-    }
-    return {
-      hash,
-      hash_scope: hashScope,
-      record_type: recordType,
-      meaning,
-      required_signatures: requiredSignatures,
-      signers,
-    };
-  } catch {
-    return null;
-  }
-}
-
 async function resolveCurrentContextForSigner(
   repo: string,
   pr: string,
   signer: string,
   requestedRole: string,
   env: Env
-): Promise<SignatureContext> {
+): Promise<{ context: SignatureContext; title: string }> {
   const normalizedRepo = await resolveCanonicalRepo(repo.trim(), env);
   const normalizedPr = pr.trim();
   const normalizedSigner = signer.trim().toLowerCase();
@@ -1043,8 +918,7 @@ async function resolveCurrentContextForSigner(
   if (!/^\d+$/.test(normalizedPr)) throw new Error("Invalid PR number.");
   if (!/^[A-Za-z0-9-]+$/.test(normalizedSigner)) throw new Error("Invalid signer login.");
 
-  const repoToken = await resolveRepoAccessToken(normalizedRepo, env);
-  const requestMeta = await resolveLatestRequestComment(normalizedRepo, Number.parseInt(normalizedPr, 10), repoToken, env);
+  const { request: requestMeta, title } = await loadRecord(normalizedRepo, normalizedPr, env);
   const signerRequestsForSigner = requestMeta.signerRequests.filter((entry) => entry.signer === normalizedSigner);
   const signerRequest = normalizedRequestedRole
     ? signerRequestsForSigner.find((entry) => entry.role.toLowerCase() === normalizedRequestedRole.toLowerCase())
@@ -1075,137 +949,138 @@ async function resolveCurrentContextForSigner(
     exp: "",
   };
   validateRequestAgainstContext(requestMeta, context);
-  return context;
+  return { context, title };
 }
 
-async function readSignerProfile(repo: string, login: string, token: string, env: Env): Promise<{ full_name?: string; job_title?: string }> {
-  try {
-    const data = await githubGet<{ content?: string; encoding?: string }>(
-      `/repos/${repo}/contents/matrices/signer_registry.json`,
-      token,
-      env
-    );
-    if (!data.content) return {};
-    const raw = data.encoding === "base64" ? decodeBase64(data.content) : data.content;
-    const parsed = JSON.parse(raw) as Record<string, { full_name?: string; job_title?: string }>;
-    const match = Object.entries(parsed).find(([k]) => k.toLowerCase() === login.toLowerCase());
-    return match ? match[1] || {} : {};
-  } catch {
-    return {};
+/** Reads a record, and refuses it unless the request fits what the record is now. */
+async function loadRecord(repo: string, pr: string, env: Env): Promise<SigningRecord> {
+  const token = await resolveRepoAccessToken(repo, env);
+  const number = Number.parseInt(pr, 10);
+  const [comments, trust, registry, signingKey] = await Promise.all([
+    listComments(repo, number, token, env),
+    readRepositoryJson<{ repositories?: Record<string, RepositoryTrust> }>(repo, "matrices/signature_trust.json", token, env),
+    readRepositoryJson<Record<string, SignerProfile>>(repo, "matrices/signer_registry.json", token, env),
+    loadSigningKey(env),
+  ]);
+  const trustEntry = Object.entries(trust.repositories || {}).find(([name]) => name.toLowerCase() === repo.toLowerCase());
+  const reader = await EvidenceReader.open({
+    repository: repo,
+    appId: resolveBotAppId(env),
+    botLogins: env.QMS_AUTOMATION_BOT_LOGINS || "",
+    trust: trustEntry?.[1] || {},
+    registry,
+  });
+  const now = Date.now();
+  if (reader.keys.isRequiredAt(now) && !(signingKey && reader.keys.isTrustedAt(signingKey.kid, now))) {
+    throw new Error("ATTESTATION_SIGNING_KEY of this service is not a current signing key in matrices/signature_trust.json.");
   }
-}
-
-async function listMatchingAttestations(
-  ctx: SignatureContext,
-  token: string,
-  env: Env
-): Promise<MatchingAttestation[]> {
-  const comments = await listComments(ctx.repo, Number.parseInt(ctx.pr, 10), token, env);
-
-  const out: MatchingAttestation[] = [];
-  for (const c of comments) {
-    // An attestation is never edited, so a changed one is not the signer's.
-    if (!isTrustedComment(c, env) || isEdited(c)) continue;
-    const body = c.body || "";
-    if (!body.includes("<!-- SIGNATURE_ATTESTATION_V1 -->") && !body.includes("<!-- PART11_ATTESTATION_V1 -->")) continue;
-    const match = body.match(/```json\s*([\s\S]*?)```/i);
-    if (!match || !match[1]) continue;
-    try {
-      const parsed = JSON.parse(match[1]);
-      if (
-        String(parsed.record_number || parsed.pr_number || "") === ctx.pr &&
-        String(parsed.target_hash || parsed.commit_hash || "").toLowerCase() === ctx.hash.toLowerCase() &&
-        String(parsed.meaning_of_signature || "") === ctx.meaning &&
-        String(parsed.signer_role || "").toLowerCase() === ctx.role.toLowerCase()
-      ) {
-        out.push({
-          attestation_id: String(parsed.attestation_id || ""),
-          user_id: String(parsed.user_id || ""),
-          comment_body: body,
-          comment_url: String(c.html_url || ""),
-        });
-      }
-    } catch {
-      continue;
-    }
+  const request = await reader.latestRequest(comments);
+  const { title, hashes } = await readTarget(repo, number, request, reader.repositoryNames, token, env);
+  if (!hashes.includes(request.hash)) {
+    throw new Error(`This request is stale (hash mismatch): record #${number} is not the one that the request describes.`);
   }
-  return out;
-}
-
-function findAttestationForSigner(
-  matches: MatchingAttestation[],
-  signer: string
-): ExistingAttestation | null {
-  const lower = signer.toLowerCase();
-  const m = matches.find((a) => a.user_id.toLowerCase() === lower);
-  if (!m) return null;
-  return {
-    attestation_id: m.attestation_id,
-    comment_body: m.comment_body,
-    comment_url: m.comment_url,
-  };
-}
-
-async function findExistingAttestation(
-  ctx: SignatureContext,
-  signer: string,
-  token: string,
-  env: Env
-): Promise<ExistingAttestation | null> {
-  const matches = await listMatchingAttestations(ctx, token, env);
-  return findAttestationForSigner(matches, signer);
-}
-
-function assertSignatureCapNotReached(
-  matches: MatchingAttestation[],
-  duplicate: ExistingAttestation | null,
-  ctx: SignatureContext
-): void {
-  if (duplicate) return;
-  const required = Math.max(1, Number.parseInt(ctx.required_signatures || "1", 10) || 1);
-  if (matches.length >= required) {
-    throw new Error(
-      `Signature requirement already satisfied for this record (${matches.length}/${required} attestations on file). No additional signatures are needed.`
-    );
-  }
-  // TOCTOU note: this check is read-then-act. Two ceremonies submitting PINs
-  // simultaneously can both pass this check before either posts its
-  // attestation comment, producing one extra attestation. The downstream
-  // publication workflow (.github/workflows/2.4_signature_attestation_title_page.yml)
-  // is idempotent (#367 / Finding 2 of #364), so an over-cap attestation does
-  // not produce a duplicate release. A worker-side mutex (e.g. a conditional
-  // put on PIN_KV keyed on `repo+pr+hash`) would be the next-step mitigation
-  // if the residual race becomes a concern.
+  return { token, title, comments, request, reader, signingKey };
 }
 
 /**
- * Anyone can comment on a public repository, so only comments of the QMS GitHub
- * App count: the app this service runs as, or one that is named in
- * QMS_AUTOMATION_BOT_LOGINS because the workflows use another app.
+ * The title of a record and the hashes that a signature of it may carry, worked
+ * out from GitHub's own data. Workflows 2.1, 2.7, and 3.2 define the hashes.
  */
-function isTrustedComment(comment: IssueComment, env: Env): boolean {
-  // GitHub also names an app when a person acts through it.
-  if (comment.user?.type !== "Bot") return false;
-  const app = comment.performed_via_github_app;
-  const appId = resolveBotAppId(env).toLowerCase();
-  if (app && [String(app.id || ""), String(app.client_id || "").toLowerCase()].includes(appId)) return true;
-  return parseAutomationBotLogins(env.QMS_AUTOMATION_BOT_LOGINS || "").has(String(comment.user.login || "").toLowerCase());
+async function readTarget(
+  repo: string,
+  number: number,
+  request: SignatureRequest,
+  repositoryNames: string[],
+  token: string,
+  env: Env
+): Promise<{ title: string; hashes: string[] }> {
+  if (request.recordType === "pull_request") {
+    const pr = await githubGet<{ title?: string; merged?: boolean; merge_commit_sha?: string }>(`/repos/${repo}/pulls/${number}`, token, env);
+    const names = pr.merged && pr.merge_commit_sha ? repositoryNames : [];
+    return { title: pr.title || "", hashes: await Promise.all(names.map((name) => sha256Hex(`${name}:${pr.merge_commit_sha}`))) };
+  }
+  if (request.hashScope === "training_issue_content") {
+    const issue = await githubGet<{ title?: string; body?: string | null }>(`/repos/${repo}/issues/${number}`, token, env);
+    const content = await sha256Hex(issue.body || "");
+    return {
+      title: issue.title || "",
+      hashes: await Promise.all(repositoryNames.map((name) => sha256Hex(`${name}:training_issue:${number}:${content}`))),
+    };
+  }
+  if (request.hashScope === "qms_release_package") {
+    const tag = String(request.context.release_tag || "");
+    const [release, commit] = await Promise.all([
+      githubGet<{ id: number; name?: string; html_url: string; assets: Array<{ name: string; digest?: string }> }>(
+        `/repos/${repo}/releases/tags/${encodeURIComponent(tag)}`, token, env
+      ),
+      githubGet<{ sha: string }>(`/repos/${repo}/commits/${encodeURIComponent(tag)}`, token, env),
+    ]);
+    const digest = (name: string) => String(release.assets.find((asset) => asset.name === name)?.digest || "").replace(/^sha256:/, "");
+    // Compact JSON with sorted keys, as workflow 2.7 hashes it.
+    const material = JSON.stringify({
+      attestation_scope: "qms_release_package",
+      qms_release_manifest_sha256: digest("qms_release_manifest.json"),
+      qms_release_snapshot_sha256: digest("qms_release_snapshot.tgz"),
+      release_id: release.id,
+      release_tag: tag,
+      release_url: release.html_url,
+      schema_version: 1,
+      source_repository: repo,
+      source_sha: commit.sha,
+    });
+    return { title: release.name || tag, hashes: [await sha256Hex(material)] };
+  }
+  throw new Error(`Cannot check a record with hash scope '${request.hashScope}'.`);
 }
 
-/** Everyone with write access can edit the app's comments, so an edited one proves nothing. */
-function isEdited(comment: IssueComment): boolean {
-  return comment.updated_at !== comment.created_at;
+/** A JSON file on the default branch. Only a missing file is empty: any other error stops the signature. */
+async function readRepositoryJson<T extends object>(repo: string, path: string, token: string, env: Env): Promise<T> {
+  let file: { content?: string };
+  try {
+    file = await githubGet<{ content?: string }>(`/repos/${repo}/contents/${path}`, token, env);
+  } catch (error) {
+    if (error instanceof GithubError && error.status === 404) return {} as T;
+    throw error;
+  }
+  try {
+    return JSON.parse(decodeBase64(file.content || "")) as T;
+  } catch {
+    throw new Error(`${path} is not valid JSON.`);
+  }
 }
 
-/** App logins, always with the "[bot]" ending that no person's login can have. */
-function parseAutomationBotLogins(raw: string): Set<string> {
-  return new Set(
-    raw
-      .split(/[\s,;]+/)
-      .map((login) => login.trim().replace(/^@+/, "").replace(/\[bot\]$/i, "").toLowerCase())
-      .filter(Boolean)
-      .map((slug) => `${slug}[bot]`)
-  );
+async function loadSigningKey(env: Env): Promise<SigningKey | null> {
+  const pem = String(env.ATTESTATION_SIGNING_KEY || "").trim();
+  return pem ? SigningKey.fromPem(pem) : null;
+}
+
+/** The registry entry of a signer. A login can be taken over by someone else, the account ID cannot. */
+function requireRegisteredSigner(reader: EvidenceReader, login: string, id: number): { fullName: string; jobTitle: string } {
+  const profile = reader.signerProfile(login);
+  const fullName = String(profile?.full_name || "").trim();
+  if (!fullName) {
+    throw new Error(`Missing full_name for @${login} in matrices/signer_registry.json. Signature cannot proceed.`);
+  }
+  if (profile?.github_id && Number(profile.github_id) !== id) {
+    throw new Error(`The GitHub account @${login} does not match the github_id in matrices/signer_registry.json.`);
+  }
+  return { fullName, jobTitle: String(profile?.job_title || "").trim() };
+}
+
+/** The signer's signature if it is on record. Fails when nobody else needs to sign. */
+async function findSignature(record: SigningRecord, ctx: SignatureContext, signer: string): Promise<Attestation | null> {
+  const signatures = await record.reader.signatures(record.comments, record.request, Number.parseInt(ctx.pr, 10));
+  const own = signatures.get(signer.toLowerCase()) || null;
+  const required = Math.max(1, Number.parseInt(ctx.required_signatures || "1", 10) || 1);
+  const inRole = [...signatures.values()].filter((entry) => entry.signer_role === ctx.role.toLowerCase()).length;
+  if (!own && inRole >= required) {
+    throw new Error(
+      `Signature requirement already satisfied for this record (${inRole}/${required} attestations on file). No additional signatures are needed.`
+    );
+  }
+  // Two ceremonies that end at the same moment can both post. That is harmless:
+  // the workflows count one signature per signer and publish once per hash.
+  return own;
 }
 
 function resolveBotAppId(env: Env): string {
@@ -1513,14 +1388,21 @@ function pinKvKey(githubUserId: number): string {
   return `pin:v1:gh:${githubUserId}`;
 }
 
+class GithubError extends Error {
+  readonly status: number;
+  constructor(method: string, path: string, status: number, text: string) {
+    super(`GitHub API ${method} ${path} failed (${status}): ${text}`);
+    this.status = status;
+  }
+}
+
 async function githubGet<T>(path: string, token: string, env: Env): Promise<T> {
   const res = await fetch(`${githubApiBase(env)}${path}`, {
     method: "GET",
     headers: githubHeaders(token),
   });
   if (!res.ok) {
-    const text = await res.text();
-    throw new Error(`GitHub API GET ${path} failed (${res.status}): ${text}`);
+    throw new GithubError("GET", path, res.status, await res.text());
   }
   return (await res.json()) as T;
 }
@@ -1548,8 +1430,7 @@ async function githubPost<T>(path: string, token: string, payload: unknown, env:
     body: JSON.stringify(payload),
   });
   if (!res.ok) {
-    const text = await res.text();
-    throw new Error(`GitHub API POST ${path} failed (${res.status}): ${text}`);
+    throw new GithubError("POST", path, res.status, await res.text());
   }
   return (await res.json()) as T;
 }
@@ -1565,12 +1446,6 @@ function githubHeaders(token: string): Record<string, string> {
 
 function githubApiBase(env: Env): string {
   return stripTrailingSlash(env.GITHUB_API_BASE_URL || "https://api.github.com");
-}
-
-function extractOne(body: string, re: RegExp, label: string): string {
-  const match = body.match(re);
-  if (!match || !match[1]) throw new Error(`Could not parse ${label} from request comment.`);
-  return match[1].trim();
 }
 
 async function hmacHexAsync(data: string, secret: string): Promise<string> {
@@ -1930,6 +1805,7 @@ function classifyError(error: unknown): ErrorPresentation {
 
   if (
     normalized.includes("you are signed in as") ||
+    normalized.includes("does not match the github_id") ||
     normalized.includes("is not eligible for this request") ||
     normalized.includes("is not assigned a signature slot") ||
     normalized.includes("does not match the current request slot") ||
@@ -2194,11 +2070,11 @@ function renderSignatureBadgeSvg(): string {
 
 function renderSignPage(
   ctx: SignatureContext,
+  title: string,
   provider: string,
   baseUrl: string,
   workerVersion: string
 ): string {
-  const title = "DearAuditor Open QMS Baseline Sign";
   const providerLabel = provider === "github" ? "GitHub" : provider;
   const formAction = `${stripTrailingSlash(baseUrl)}/auth/start`;
   const requestUrl = `https://github.com/${ctx.repo}/issues/${ctx.pr}`;
@@ -2209,7 +2085,7 @@ function renderSignPage(
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>${escapeHtml(title)}</title>
+  <title>DearAuditor Open QMS Baseline Sign</title>
   <style>
     :root {
       --bg: #f6f8fb;
@@ -2252,6 +2128,7 @@ function renderSignPage(
       </div>
       <div class="section">
         <div class="grid">
+          <div style="grid-column:1/-1;"><div class="k">Title</div><div class="v">${escapeHtml(title)}</div></div>
           <div><div class="k">Repository</div><div class="v">${escapeHtml(ctx.repo)}</div></div>
           <div><div class="k">${escapeHtml(recordTypeLabel)} Number</div><div class="v">${escapeHtml(ctx.pr)}</div></div>
           <div><div class="k">Target Hash (${escapeHtml(hashScopeLabel)})</div><div class="v">${escapeHtml(ctx.hash)}</div></div>

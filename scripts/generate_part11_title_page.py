@@ -15,9 +15,8 @@ from fpdf import FPDF
 import yaml
 
 DISCLAIMER_TEXT = (
-    "This document is a human-readable manifestation of a cryptographically secure electronic "
-    "signature. The definitive system of record is the associated JSON attestation and Sigstore "
-    "cryptographic bundle hosted in the repository releases."
+    "This page is a readable view of the electronic signatures on this record. The signature "
+    "evidence is signed_attestation.json in the same GitHub release, and the comments it links to."
 )
 
 
@@ -100,7 +99,8 @@ def _as_list(attestation: dict[str, Any]) -> list[dict[str, Any]]:
                 "signer_role": attestation.get("signer_role") or "",
                 "meaning_of_signature": attestation.get("meaning_of_signature") or "",
                 "timestamp": attestation.get("timestamp") or attestation.get("timestamp_utc") or "",
-                "attestation_sha256": attestation.get("attestation_sha256") or attestation.get("attestation_id") or "",
+                "auth_method": attestation.get("auth_method") or "",
+                "attestation_id": attestation.get("attestation_id") or attestation.get("attestation_sha256") or "",
             }
         ]
 
@@ -158,14 +158,19 @@ def _normalized_signers(attestation: dict[str, Any], company_profile: dict[str, 
             role_title = f"{role} / {title}"
 
         timestamp = _friendly_timestamp(str(signer.get("timestamp") or signer.get("timestamp_utc") or "").strip() or "n/a")
-        sig_hash = str(signer.get("attestation_sha256") or signer.get("attestation_id") or "").strip()
+        service_signature = signer.get("service_signature")
+        signing_key = str(service_signature.get("kid") or "") if isinstance(service_signature, dict) else ""
 
         normalized.append(
             {
                 "printed_user": f"{full_name or user_id or 'unknown'} (@{user_id or 'unknown'})",
                 "role_title": role_title,
                 "timestamp": timestamp,
-                "sig_hash": sig_hash,
+                "meaning": str(signer.get("meaning_of_signature") or top_meaning or "").strip() or "n/a",
+                # signed_attestation.json used the name attestation_sha256 for this random ID before.
+                "attestation_id": str(signer.get("attestation_id") or signer.get("attestation_sha256") or "").strip(),
+                "auth_method": str(signer.get("auth_method") or "").strip(),
+                "signing_key": signing_key,
             }
         )
     return normalized
@@ -237,11 +242,12 @@ def _render_signature_manifest(pdf: FPDF, signers: list[dict[str, str]]) -> None
     headers = [
         "Printed Name & User ID",
         "Role / Title",
+        "Meaning of Signature",
         "Date & Time (UTC)",
     ]
 
     usable_width = pdf.w - pdf.l_margin - pdf.r_margin
-    widths = [usable_width * 0.40, usable_width * 0.30, usable_width * 0.30]
+    widths = [usable_width * share for share in (0.30, 0.25, 0.25, 0.20)]
 
     _draw_manifest_header(pdf, widths, headers)
 
@@ -249,8 +255,8 @@ def _render_signature_manifest(pdf: FPDF, signers: list[dict[str, str]]) -> None
         {
             "printed_user": "n/a",
             "role_title": "n/a",
+            "meaning": "n/a",
             "timestamp": "n/a",
-            "sig_hash": "",
         }
     ]
 
@@ -258,8 +264,9 @@ def _render_signature_manifest(pdf: FPDF, signers: list[dict[str, str]]) -> None
     line_h = 4.6
 
     for row in rows:
-        values = [row["printed_user"], row["role_title"], row["timestamp"]]
-        wrapped = [_wrap_text(pdf, values[i], widths[i] - 2) for i in range(3)]
+        values = [row["printed_user"], row["role_title"], row["meaning"], row["timestamp"]]
+        # The cell keeps 1 mm of padding on each side, inside the 1 mm gap to the border.
+        wrapped = [_wrap_text(pdf, value, width - 4) for value, width in zip(values, widths)]
         row_height = max(8.0, max(len(lines) for lines in wrapped) * line_h + 2)
 
         if pdf.get_y() + row_height > (pdf.h - pdf.b_margin):
@@ -314,33 +321,23 @@ def _section_record_identification(pdf: FPDF, attestation: dict[str, Any], _reco
     )
 
 
-def _section_crypto_evidence(pdf: FPDF, attestation: dict[str, Any], signers: list[dict[str, str]]) -> None:
-    captured_at = _pick_value(attestation, ("captured_at_utc", "timestamp_utc"))
-    target_hash = _pick_value(attestation, ("part11_target_hash", "target_hash", "commit_hash"))
-    attestation_log = _pick_value(attestation, ("source_attestation_comment_url", "request_comment_url"))
+def _section_signature_evidence(pdf: FPDF, attestation: dict[str, Any], signers: list[dict[str, str]]) -> None:
+    def per_signer(field: str, missing: str) -> str:
+        return "\n".join(f"{signer['printed_user']}:\n{signer[field] or missing}" for signer in signers) or "n/a"
 
-    hashes: list[str] = []
-    for signer in signers:
-        h = signer.get("sig_hash", "").strip()
-        if h and h not in hashes:
-            hashes.append(h)
-    if not hashes:
-        fallback_hash = _pick_value(attestation, ("attestation_sha256", "attestation_id"))
-        if fallback_hash:
-            hashes.append(fallback_hash)
+    rows = [
+        ("Evidence Collected At", _pick_value(attestation, ("captured_at_utc", "timestamp_utc"))),
+        ("Hash of the Signed Record", _pick_value(attestation, ("part11_target_hash", "target_hash", "commit_hash"))),
+        ("Attestation IDs", per_signer("attestation_id", "n/a")),
+    ]
+    if any(signer["auth_method"] for signer in signers):
+        rows.append(("Signer Confirmed With", per_signer("auth_method", "not recorded")))
+    if any(signer["signing_key"] for signer in signers):
+        rows.append(("Service Signing Key", per_signer("signing_key", "none")))
+    rows.append(("Attestation Comment", _pick_value(attestation, ("source_attestation_comment_url", "request_comment_url"))))
 
-    hash_value = "\n".join(f"- {h}" for h in hashes) if hashes else "n/a"
-
-    _section_heading(pdf, "Section 3: Cryptographic Evidence")
-    _kv_lines(
-        pdf,
-        [
-            ("Attestation Capture Time", captured_at),
-            ("Combined Target Hash", target_hash),
-            ("Individual Signature Hash(es)", hash_value),
-            ("Attestation Log", attestation_log),
-        ],
-    )
+    _section_heading(pdf, "Section 3: Signature Evidence")
+    _kv_lines(pdf, rows)
 
 
 def _derive_output_path(attestation: dict[str, Any], output_arg: str) -> Path:
@@ -372,7 +369,7 @@ def build_pdf(
 
     _section_record_identification(pdf, attestation, record_id)
     _render_signature_manifest(pdf, signers)
-    _section_crypto_evidence(pdf, attestation, signers)
+    _section_signature_evidence(pdf, attestation, signers)
 
     output_path.parent.mkdir(parents=True, exist_ok=True)
     pdf.output(str(output_path))
