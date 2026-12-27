@@ -138,6 +138,8 @@ jobs:
         if: steps.records.outputs.has_records == 'true'
         uses: actions/github-script@v8
         env:
+          QMS_BOT_APP_ID: ${{ secrets.QMS_BOT_APP_ID }}
+          QMS_SIGNATURE_APP_ID: ${{ vars.QMS_SIGNATURE_APP_ID }}
           TIMEOUT_SECONDS: ${{ env.PART11_TIMEOUT_SECONDS }}
           POLL_SECONDS: ${{ env.PART11_POLL_SECONDS }}
           PR_NUMBER: ${{ steps.pr.outputs.pr_number }}
@@ -207,30 +209,15 @@ jobs:
               );
               return;
             }
+            const signatureEvidence = require(`${process.env.GITHUB_WORKSPACE}/.github/scripts/signature-evidence.js`);
+            const evidence = signatureEvidence.fromWorkflow(context);
             const commentsBeforeWait = await github.paginate(github.rest.issues.listComments, {
               owner: context.repo.owner,
               repo: context.repo.repo,
               issue_number: prNumber,
               per_page: 100
             });
-            function extractRequestContext(commentBody) {
-              const match = commentBody.match(/<!-- SIGNATURE_REQUEST_CONTEXT_V1\s*([\s\S]*?)-->/i);
-              if (!match || !match[1]) return null;
-              try {
-                return JSON.parse(match[1].trim());
-              } catch {
-                return null;
-              }
-            }
-            const requestCommentsBeforeWait = commentsBeforeWait
-              .filter((c) => {
-                const body = c.body || '';
-                return body.includes('<!-- signature-native-signature-request -->') || body.includes('<!-- part11-native-signature-request -->');
-              })
-              .sort((a, b) => new Date(a.created_at) - new Date(b.created_at));
-            const latestRequestContext = requestCommentsBeforeWait.length > 0
-              ? extractRequestContext(requestCommentsBeforeWait[requestCommentsBeforeWait.length - 1].body || '')
-              : null;
+            const latestRequestContext = evidence.latestRequest(commentsBeforeWait)?.context || null;
 
             const meaningMatch = prBody.match(/\*\*Meaning of Signature:\*\*\s*([^\n]+)/i);
             let requiredMeaning = String(latestRequestContext?.meaning || '').trim() || (meaningMatch ? meaningMatch[1].trim() : '');
@@ -280,7 +267,7 @@ jobs:
               core.setFailed(`PR #${prNumber} author could not be resolved for Part 11 signer matching.`);
               return;
             }
-            const automationBotLogins = new Set(['dearauditor-open-qms-bot', 'dearauditor-open-qms-bot[bot]', 'dearauditor-qms-baseline-bot', 'dearauditor-qms-baseline-sign', 'github-actions[bot]']);
+            const automationBotLogins = new Set(['dearauditor-open-qms-bot[bot]', 'dearauditor-qms-baseline-bot[bot]', 'dearauditor-qms-baseline-sign[bot]', 'github-actions[bot]']);
             const isAutomationAuthor = automationBotLogins.has(authorLogin);
             const sigMatch = prBody.match(/\*\*Required Signatures:\*\*\s*([^\n]+)/i);
             let requiredSignatures = latestRequestContext?.required_signatures
@@ -377,16 +364,6 @@ jobs:
                 : [authorLogin, ...approvedFromPool.slice(0, requiredReviewerSignatures)]
             );
 
-            function extractAttestationPayload(commentBody) {
-              const codeMatch = commentBody.match(/```json\s*([\s\S]*?)```/i);
-              if (!codeMatch || !codeMatch[1]) return null;
-              try {
-                return JSON.parse(codeMatch[1].trim());
-              } catch {
-                return null;
-              }
-            }
-
             while (Date.now() < deadline) {
               const comments = await github.paginate(github.rest.issues.listComments, {
                 owner: context.repo.owner,
@@ -395,67 +372,30 @@ jobs:
                 per_page: 100
               });
 
-              const candidateComments = comments
-                .filter((c) =>
-                  (c.body || '').includes('<!-- signature-native-attestation -->') ||
-                  (c.body || '').includes('<!-- part11-native-attestation -->') ||
-                  (c.body || '').includes('<!-- SIGNATURE_ATTESTATION_V1 -->') ||
-                  (c.body || '').includes('<!-- PART11_ATTESTATION_V1 -->')
-                )
-                .sort((a, b) => new Date(a.created_at) - new Date(b.created_at));
+              // The request is read again on every round: 2.1 may post it after
+              // this workflow has started.
+              const request = evidence.latestRequest(comments);
+              const { signatures, rejected } = request
+                ? evidence.collectSignatures({
+                    comments, request, recordNumber: prNumber, hashes: evidence.pullRequestHashes(pr),
+                  })
+                : { signatures: [], rejected: [] };
 
               const bySigner = new Map();
-              for (const c of candidateComments) {
-                const body = c.body || '';
-                const a = extractAttestationPayload(body);
-                if (!a) continue;
-                const isNative = body.includes('<!-- signature-native-attestation -->') || body.includes('<!-- part11-native-attestation -->');
-                const normalized = isNative
-                  ? {
-                      prNumber: String(a.record_number || a.pr_number || ''),
-                      targetHash: String(a.target_hash || a.commit_hash || ''),
-                      meaning: String(a.meaning_of_signature || ''),
-                      signerRole: String(a.signer_role || ''),
-                      signerLogin: String(a.actor_login || ''),
-                      actorId: Number(a.actor_id || 0),
-                      signerFullName: String(a.signer_full_name || '').trim(),
-                      signerJobTitle: String(a.signer_job_title || '').trim(),
-                      timestamp: String(a.timestamp_utc || c.created_at || ''),
-                      attestationSha256: String(a.attestation_sha256 || ''),
-                    }
-                  : {
-                      prNumber: String(a.record_number || a.pr_number || ''),
-                      targetHash: String(a.target_hash || a.commit_hash || ''),
-                      meaning: String(a.meaning_of_signature || ''),
-                      signerRole: String(a.signer_role || ''),
-                      signerLogin: String(a.user_id || ''),
-                      actorId: 0,
-                      signerFullName: '',
-                      signerJobTitle: '',
-                      timestamp: String(a.timestamp || c.created_at || ''),
-                      attestationSha256: String(a.attestation_id || ''),
-                    };
-
-                if (normalized.prNumber !== String(prNumber)) continue;
-                if (normalized.targetHash !== expectedTargetHash) continue;
-                if (normalized.meaning !== requiredMeaning) continue;
-
-                const roleLower = normalized.signerRole.toLowerCase();
-                if (allowedRoles.length > 0 && !allowedRoles.includes(roleLower)) continue;
-
-                const signerKey = normalized.signerLogin.toLowerCase();
-                if (!signerKey) continue;
-                if (!allowedSignerSet.has(signerKey)) continue;
-                const profile = resolveSignerProfile(signerKey, normalized.signerFullName, normalized.signerJobTitle);
-                bySigner.set(signerKey, {
-                  user_id: normalized.signerLogin,
-                  actor_id: normalized.actorId,
-                  signer_full_name: profile.fullName || normalized.signerLogin,
+              for (const signature of signatures) {
+                if (signature.meaning_of_signature !== requiredMeaning) continue;
+                if (allowedRoles.length > 0 && !allowedRoles.includes(signature.signer_role.toLowerCase())) continue;
+                if (!allowedSignerSet.has(signature.login)) continue;
+                const profile = resolveSignerProfile(signature.login, signature.signer_full_name, signature.signer_job_title);
+                bySigner.set(signature.login, {
+                  user_id: signature.user_id,
+                  actor_id: signature.actor_id,
+                  signer_full_name: profile.fullName || signature.user_id,
                   signer_job_title: profile.jobTitle || '',
-                  signer_role: normalized.signerRole,
-                  meaning_of_signature: normalized.meaning,
-                  timestamp: normalized.timestamp,
-                  attestation_sha256: normalized.attestationSha256,
+                  signer_role: signature.signer_role,
+                  meaning_of_signature: signature.meaning_of_signature,
+                  timestamp: signature.timestamp,
+                  attestation_sha256: signature.attestation_id,
                 });
               }
 
@@ -463,6 +403,7 @@ jobs:
               const hasAuthorSignature = bySigner.has(authorLogin);
               const hasRequiredSignerSet = isAutomationAuthor ? true : hasAuthorSignature;
               if (attestations.length >= requiredSignatures && hasRequiredSignerSet) {
+                signatureEvidence.logRejected(core, rejected);
                 core.info(`Captured ${attestations.length} Git-native signature(s) for hash ${expectedTargetHash}.`);
                 core.setOutput('target_hash', expectedTargetHash);
                 core.setOutput('attestations_json', JSON.stringify(attestations));

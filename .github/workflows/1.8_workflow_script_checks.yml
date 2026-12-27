@@ -1,0 +1,37 @@
+name: 1.8 Workflow Script Checks
+
+on:
+  pull_request:
+    paths:
+      - .github/scripts/**
+      - .github/workflows/**
+      - matrices/signature_trust.json
+      - scripts/**
+
+permissions:
+  contents: read
+
+jobs:
+  test_scripts:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+
+      - name: Setup Node
+        uses: actions/setup-node@v5
+        with:
+          node-version: '24'
+
+      - name: Test the workflow scripts
+        run: node --test '.github/scripts/*.test.js'
+
+      - name: Setup Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: '3.11'
+
+      - name: Test the Python scripts
+        run: |
+          python -m pip install --quiet pytest pyyaml
+          python -m pytest -q scripts/tests

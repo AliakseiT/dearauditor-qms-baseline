@@ -57,7 +57,7 @@ QMS_AUTOMATION_BOT_LOGINS = ""
 
 The committed `wrangler.toml` in this repository uses placeholders. Replace them before deploy, or let `./services/signature-worker/scripts/bootstrap_env.sh` write the values from `.env.local`.
 
-Set `QMS_AUTOMATION_BOT_LOGINS` when the repository automation GitHub App uses an adopter-specific name. The worker keeps its built-in defaults and adds each configured login, including the matching `[bot]` form.
+Set `QMS_AUTOMATION_BOT_LOGINS` when the repository automation GitHub App uses an adopter-specific name. The worker has no built-in names: it accepts comments by its own app and by each app login listed here. Write it with or without `[bot]`.
 
 ## 3. GitHub App Requirements
 

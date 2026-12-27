@@ -46,10 +46,15 @@ jobs:
 
       - name: Export all training issues with comments
         uses: actions/github-script@v8
+        env:
+          QMS_BOT_APP_ID: ${{ secrets.QMS_BOT_APP_ID }}
+          QMS_SIGNATURE_APP_ID: ${{ vars.QMS_SIGNATURE_APP_ID }}
         with:
           github-token: ${{ steps.app_token.outputs.token }}
           script: |
             const fs = require('fs');
+            const signatureEvidence = require(`${process.env.GITHUB_WORKSPACE}/.github/scripts/signature-evidence.js`);
+            const evidence = signatureEvidence.fromWorkflow(context);
             const issues = await github.paginate(github.rest.issues.listForRepo, {
               owner: context.repo.owner,
               repo: context.repo.repo,
@@ -76,7 +81,8 @@ jobs:
                 assignees: (issue.assignees || []).map((assignee) => ({
                   login: String(assignee.login || ''),
                 })),
-                comments: comments.map((comment) => ({
+                // Anyone can comment. Only comments by the QMS GitHub App are training evidence.
+                comments: comments.filter(evidence.isTrusted).map((comment) => ({
                   html_url: String(comment.html_url || ''),
                   created_at: String(comment.created_at || ''),
                   body: String(comment.body || ''),

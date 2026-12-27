@@ -51,16 +51,15 @@ jobs:
       - name: Aggregate signature context from PR comments
         id: aggregate
         uses: actions/github-script@v8
+        env:
+          QMS_BOT_APP_ID: ${{ secrets.QMS_BOT_APP_ID }}
+          QMS_SIGNATURE_APP_ID: ${{ vars.QMS_SIGNATURE_APP_ID }}
         with:
           github-token: ${{ steps.app_token.outputs.token }}
           script: |
             const fs = require('fs');
-            // Trusted default-branch module (checked out above); shared with
-            // 2.6. Prefers the structured SIGNATURE_REQUEST_CONTEXT_V1 block
-            // and accepts both the Markdown (pre-#412) and HTML (post-#412)
-            // human-readable shapes. Unit-tested in
-            // .github/scripts/signature-request-context.test.js.
-            const { parseSignatureRequestContext } = require(`${process.env.GITHUB_WORKSPACE}/.github/scripts/signature-request-context.js`);
+            const signatureEvidence = require(`${process.env.GITHUB_WORKSPACE}/.github/scripts/signature-evidence.js`);
+            const evidence = signatureEvidence.fromWorkflow(context);
 
             const prNumber = Number(context.payload.issue?.number || 0);
             if (!prNumber) {
@@ -69,57 +68,6 @@ jobs:
             }
 
             const sourceComment = context.payload.comment || {};
-            const sourceBody = String(sourceComment.body || '');
-
-            function parseJsonBlock(body) {
-              const m = String(body || '').match(/```(?:json)?\s*([\s\S]*?)```/i);
-              if (!m || !m[1]) return null;
-              try {
-                return JSON.parse(m[1]);
-              } catch {
-                return null;
-              }
-            }
-
-            function normalizeAttestation(body, payload) {
-              if (!payload || typeof payload !== 'object') return null;
-              const isNative = String(body || '').includes('<!-- signature-native-attestation -->') || String(body || '').includes('<!-- part11-native-attestation -->');
-              if (isNative) {
-                return {
-                  user_id: String(payload.actor_login || '').trim(),
-                  signer_full_name: String(payload.signer_full_name || '').trim(),
-                  signer_job_title: String(payload.signer_job_title || '').trim(),
-                  signer_role: String(payload.signer_role || '').trim(),
-                  meaning_of_signature: String(payload.meaning_of_signature || '').trim(),
-                  target_commit: String(payload.target_commit || '').trim(),
-                  target_hash: String(payload.target_hash || '').trim().toLowerCase(),
-                  timestamp: String(payload.timestamp_utc || '').trim(),
-                  attestation_sha256: String(payload.attestation_sha256 || '').trim(),
-                };
-              }
-              return {
-                user_id: String(payload.user_id || '').trim(),
-                signer_full_name: String(payload.signer_full_name || '').trim(),
-                signer_job_title: String(payload.signer_job_title || '').trim(),
-                signer_role: String(payload.signer_role || '').trim(),
-                meaning_of_signature: String(payload.meaning_of_signature || '').trim(),
-                target_commit: String(payload.target_commit || '').trim(),
-                target_hash: String(payload.target_hash || payload.commit_hash || '').trim().toLowerCase(),
-                timestamp: String(payload.timestamp || '').trim(),
-                attestation_sha256: String(payload.attestation_id || '').trim(),
-              };
-            }
-
-            const sourcePayload = parseJsonBlock(sourceBody);
-            if (!sourcePayload) {
-              core.setFailed('Could not parse attestation JSON from triggering comment.');
-              return;
-            }
-            const sourceNorm = normalizeAttestation(sourceBody, sourcePayload);
-            if (!sourceNorm) {
-              core.setFailed('Could not normalize triggering attestation payload.');
-              return;
-            }
 
             const pr = (await github.rest.pulls.get({
               owner: context.repo.owner,
@@ -135,63 +83,37 @@ jobs:
               per_page: 100,
             });
 
-            const requestComments = comments
-              .filter((c) => {
-                const b = String(c.body || '');
-                return b.includes('<!-- signature-native-signature-request -->') || b.includes('<!-- part11-native-signature-request -->');
-              })
-              .sort((a, b) => Date.parse(a.created_at || 0) - Date.parse(b.created_at || 0));
-            const latestRequest = requestComments.length > 0 ? requestComments[requestComments.length - 1] : null;
-            const requestContext = parseSignatureRequestContext(latestRequest?.body || '');
-            const requiredSignatures = requestContext?.requiredSignatures || 1;
-            const requestMeaning = requestContext?.meaning || '';
-
-            const expectedHash = sourceNorm.target_hash || '';
-            const expectedMeaning = sourceNorm.meaning_of_signature || requestMeaning || 'Approved Quality Record';
-
-            const attestationComments = comments
-              .filter((c) => {
-                const b = String(c.body || '');
-                return b.includes('<!-- signature-native-attestation -->') ||
-                  b.includes('<!-- part11-native-attestation -->') ||
-                  b.includes('<!-- SIGNATURE_ATTESTATION_V1 -->') ||
-                  b.includes('<!-- PART11_ATTESTATION_V1 -->');
-              })
-              .sort((a, b) => Date.parse(a.created_at || 0) - Date.parse(b.created_at || 0));
-
-            const bySigner = new Map();
-            for (const c of attestationComments) {
-              const payload = parseJsonBlock(c.body || '');
-              if (!payload) continue;
-              const norm = normalizeAttestation(c.body || '', payload);
-              if (!norm) continue;
-              if (expectedHash && norm.target_hash && norm.target_hash !== expectedHash) continue;
-              if (expectedMeaning && norm.meaning_of_signature && norm.meaning_of_signature !== expectedMeaning) continue;
-              const signerKey = String(norm.user_id || '').trim().toLowerCase();
-              if (!signerKey) continue;
-              bySigner.set(signerKey, {
-                user_id: norm.user_id,
-                signer_full_name: norm.signer_full_name,
-                signer_job_title: norm.signer_job_title,
-                signer_role: norm.signer_role,
-                meaning_of_signature: norm.meaning_of_signature || expectedMeaning,
-                timestamp: norm.timestamp || String(c.created_at || ''),
-                attestation_sha256: norm.attestation_sha256,
-              });
+            const request = evidence.latestRequest(comments);
+            if (!request) {
+              core.warning(`PR #${prNumber} has no signature request from the QMS GitHub App; ignoring the attestation comment.`);
+              return;
             }
-
-            const signers = Array.from(bySigner.values()).sort((a, b) => {
-              const ta = Date.parse(a.timestamp || 0) || 0;
-              const tb = Date.parse(b.timestamp || 0) || 0;
-              return ta - tb;
+            const { signatures, rejected, complete } = evidence.collectSignatures({
+              comments, request, recordNumber: prNumber, hashes: evidence.pullRequestHashes(pr),
             });
+            signatureEvidence.logRejected(core, rejected);
+
+            const requiredSignatures = request.requiredSignatures;
+            const expectedHash = request.hash;
+            const expectedMeaning = request.meaning;
+            const signers = signatures.map((signature) => ({
+              user_id: signature.user_id,
+              signer_full_name: signature.signer_full_name,
+              signer_job_title: signature.signer_job_title,
+              signer_role: signature.signer_role,
+              meaning_of_signature: signature.meaning_of_signature,
+              timestamp: signature.timestamp,
+              attestation_sha256: signature.attestation_id,
+            }));
 
             const capturedSignatures = signers.length;
-            const hasAuthor = authorLogin ? signers.some((s) => String(s.user_id || '').toLowerCase() === authorLogin) : true;
-            const allRequiredCollected = capturedSignatures >= requiredSignatures && hasAuthor;
+            // A person who authored the PR always signs. Bot authors are never asked to.
+            const authorMustSign = pr.user?.type !== 'Bot';
+            const authorSigned = signatures.some((signature) => signature.login === authorLogin);
+            const allRequiredCollected = complete && (authorSigned || !authorMustSign);
             const hashShort = (expectedHash || 'nohash').slice(0, 12);
             const recordId = `PR-${prNumber}-H${hashShort}`;
-            const sourceTargetCommit = String(pr.merge_commit_sha || pr.head?.sha || sourceNorm.target_commit || '').trim();
+            const sourceTargetCommit = String(pr.merge_commit_sha || '').trim();
 
             // Idempotency: skip publication if a signature title page has
             // already been published for this PR + hash. The publish step
@@ -205,10 +127,8 @@ jobs:
             const publishedMarker = '<!-- signature-title-page-published -->';
             // hashShort is sha256-prefix hex, no regex metachars to escape.
             const tagPattern = new RegExp(`sig-pr${prNumber}-h${hashShort}-r\\d+`);
-            const alreadyPublished = comments.some((c) => {
-              const body = String(c.body || '');
-              return body.includes(publishedMarker) && tagPattern.test(body);
-            });
+            const alreadyPublished = evidence.withMarker(comments, publishedMarker)
+              .some((c) => tagPattern.test(String(c.body || '')));
             const shouldPublish = allRequiredCollected && !alreadyPublished;
 
             const aggregate = {
@@ -226,7 +146,7 @@ jobs:
               required_signatures: requiredSignatures,
               captured_signatures: capturedSignatures,
               all_required_collected: allRequiredCollected,
-              request_comment_url: String(latestRequest?.html_url || ''),
+              request_comment_url: String(request.comment.html_url || ''),
               captured_at_utc: new Date().toISOString(),
               signed_attestations: signers,
             };

@@ -329,7 +329,7 @@ jobs:
 
             const alreadyCommented = comments.some((comment) => {
               const body = String(comment.body || '');
-              return body.includes('<!-- qms-release-published -->') && body.includes(`Release tag: \`${releaseTag}\``);
+              return comment.user?.type === 'Bot' && body.includes('<!-- qms-release-published -->') && body.includes(`Release tag: \`${releaseTag}\``);
             });
             if (!alreadyCommented) {
               await github.rest.issues.createComment({
@@ -353,6 +353,9 @@ jobs:
 
       - name: Request release package signature
         uses: actions/github-script@v8
+        env:
+          QMS_BOT_APP_ID: ${{ secrets.QMS_BOT_APP_ID }}
+          QMS_SIGNATURE_APP_ID: ${{ vars.QMS_SIGNATURE_APP_ID }}
         with:
           script: |
             const fs = require('fs');
@@ -370,13 +373,12 @@ jobs:
               issue_number: issueNumber,
               per_page: 100,
             });
-            const alreadyRequested = comments.some((comment) => {
-              const body = String(comment.body || '');
-              return (
-                body.includes('<!-- qms-release-signature-request -->') ||
-                body.includes('<!-- qms-release-signature-complete -->')
-              ) && body.includes(`"release_tag": "${releaseTag}"`);
-            });
+            const signatureEvidence = require(`${process.env.GITHUB_WORKSPACE}/.github/scripts/signature-evidence.js`);
+            const evidence = signatureEvidence.fromWorkflow(context);
+            const alreadyRequested = evidence.withMarker(comments, [
+              '<!-- qms-release-signature-request -->',
+              '<!-- qms-release-signature-complete -->',
+            ]).some((comment) => String(comment.body || '').includes(`"release_tag": "${releaseTag}"`));
             if (alreadyRequested) {
               core.info(`Release signature request/completion already exists for ${releaseTag}; skipping dispatch.`);
               return;

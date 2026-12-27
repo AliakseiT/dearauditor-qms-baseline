@@ -39,7 +39,7 @@ On Cloudflare, Google Cloud, and AWS the provider patches the runtime. On Azure 
 - `DEFAULT_OAUTH_PROVIDER` (`github`)
 - `ALLOWED_OAUTH_PROVIDERS` (`github`)
 - `REPO_ALIASES_JSON` (optional JSON object for old-slug to current-slug mapping; example: `{"AliakseiT/qms-lite":"AliakseiT/dearauditor-qms-baseline"}`)
-- `QMS_AUTOMATION_BOT_LOGINS` (optional comma-, space-, or newline-separated extra GitHub App/bot logins trusted for signature request comments)
+- `QMS_AUTOMATION_BOT_LOGINS` (optional comma-, space-, or newline-separated names of further GitHub Apps whose signature request comments the service accepts)
 - `GITHUB_API_BASE_URL` (optional; default `https://api.github.com`)
 
 ### Worker Secrets
@@ -65,7 +65,7 @@ The committed `wrangler.toml` uses neutral placeholder values. Replace them befo
 
 `REPO_ALIASES_JSON` is optional but useful after a repository rename. The worker includes a built-in compatibility alias from `AliakseiT/qms-lite` to `AliakseiT/dearauditor-qms-baseline`, and the JSON map lets you add future rename aliases without code changes.
 
-`QMS_AUTOMATION_BOT_LOGINS` is optional. Use it when an adopter deploys the automation GitHub App under a different name than the built-in DearAuditor defaults. Each configured app slug also trusts its `[bot]` login form.
+The service reads only comments that its own GitHub App (`QMS_BOT_APP_ID`) posted. `QMS_AUTOMATION_BOT_LOGINS` is only needed when the QMS workflows run under a different GitHub App than the service. List the name of that app, with or without `[bot]`.
 
 The Worker script name defaults to `signature-worker`, but adopters can override it with `SIGNATURE_WORKER_NAME` in `.env.local`, the bootstrap script's `--worker-name` flag, or the repository variable `SIGNATURE_WORKER_NAME`. This matters if you are temporarily exposing the service on `workers.dev`, because the public URL format is `<worker-name>.<account-subdomain>.workers.dev`.
 

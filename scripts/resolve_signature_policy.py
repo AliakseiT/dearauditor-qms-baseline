@@ -40,18 +40,16 @@ CONTROLLED_DOCUMENT_REQUIRED_SIGNATURES = 2
 CONTROLLED_DOC_PREFIXES = ("qm/", "sops/", "wis/")
 
 EXECUTION_RECORD_PREFIX = "records/"
+# Names without "[bot]" could belong to a person.
 AUTOMATION_BOT_LOGINS = {
-    "dearauditor-open-qms-bot",
     "dearauditor-open-qms-bot[bot]",
-    "dearauditor-qms-baseline-bot",
-    "dearauditor-qms-baseline-sign",
-    "dependabot",
+    "dearauditor-qms-baseline-bot[bot]",
+    "dearauditor-qms-baseline-sign[bot]",
     "dependabot[bot]",
     "github-actions[bot]",
 }
 
 DEPENDABOT_LOGINS = {
-    "dependabot",
     "dependabot[bot]",
 }
 
