@@ -1,18 +1,22 @@
 {
   "AliakseiT": {
     "full_name": "Aliaksei Tsitovich",
-    "job_title": "Management Representative"
+    "job_title": "Management Representative",
+    "github_id": 600679
   },
   "InaTsitovich": {
     "full_name": "Ina Tsitovich",
-    "job_title": "Quality Assurance Lead"
+    "job_title": "Quality Assurance Lead",
+    "github_id": 148770728
   },
   "LemmyKilmisterish": {
     "full_name": "Lemmy Liikkanen",
-    "job_title": "Engineering Lead"
+    "job_title": "Engineering Lead",
+    "github_id": 37811782
   },
   "SorenWesThorup": {
     "full_name": "Søren Thorup",
-    "job_title": "Quality Assurance Lead"
+    "job_title": "Quality Assurance Lead",
+    "github_id": 232524598
   }
 }

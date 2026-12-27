@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
-import { createHash } from "node:crypto";
+import { createHash, createPublicKey, verify } from "node:crypto";
 import { afterEach, beforeEach, describe, test } from "node:test";
 import { Authenticator } from "./authenticator.ts";
-import { BASE_URL, PLATFORMS, SIGNER, hiddenField, login, type Service } from "./helpers.ts";
+import { BASE_URL, HASH, PLATFORMS, SIGNER, hiddenField, login, type Service } from "./helpers.ts";
 
 const KEY = `passkey:v1:gh:${SIGNER.id}`;
 const PIN_KEY = `pin:v1:gh:${SIGNER.id}`;
@@ -94,7 +94,22 @@ for (const { name, skip, open } of PLATFORMS) {
       assert.equal(attestation.auth_method, "GitHub OAuth App (identity) + QMS passkey (WebAuthn, device user verification)");
       assert.equal(attestation.pin_verified, false);
       assert.ok(!("pin_expiring_soon" in attestation));
-      const { credential_enrolled_at, ...evidence } = attestation.passkey;
+      const { credential_enrolled_at, assertion, ...evidence } = attestation.passkey;
+      const { nonce, ...statement } = JSON.parse(assertion.statement);
+      assert.match(nonce, /^[a-f0-9]{24}$/);
+      assert.deepEqual(statement, {
+        type: "qms-signature-statement", version: 1, repository: "acme/qms", record_type: "pull_request", record_number: 7,
+        target_hash: HASH, target_hash_scope: "signature_scope", meaning_of_signature: "Approved Quality Record",
+        signer_role: "Quality Assurance Lead", user_id: "alice", actor_id: SIGNER.id,
+      });
+      const clientData = Buffer.from(assertion.client_data_json, "base64url");
+      assert.equal(JSON.parse(clientData.toString()).challenge, createHash("sha256").update(assertion.statement).digest("base64url"));
+      assert.ok(verify(
+        "sha256",
+        Buffer.concat([Buffer.from(assertion.authenticator_data, "base64url"), createHash("sha256").update(clientData).digest()]),
+        createPublicKey({ key: Buffer.from(assertion.public_key, "base64url"), format: "der", type: "spki" }),
+        Buffer.from(assertion.signature, "base64url")
+      ));
       assert.ok(Date.parse(credential_enrolled_at));
       assert.deepEqual(evidence, {
         user_verified: true,
@@ -104,7 +119,7 @@ for (const { name, skip, open } of PLATFORMS) {
         rp_id: "sign.example.test",
       });
       assert.equal(attestation.user_id, "alice");
-      assert.equal(attestation.target_hash, "a".repeat(64));
+      assert.equal(attestation.target_hash, HASH);
     });
 
     test("a repeated submission does not create a second attestation", async () => {

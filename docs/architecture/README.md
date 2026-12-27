@@ -85,7 +85,6 @@ flowchart LR
     w24["2.4 signature attestation title page<br/>2.4_signature_attestation_title_page.yml"]
     w22["2.2 publish QMS records<br/>2.2_publish_qms_records.yml"]
     w23["2.3 publish QMS release<br/>2.3_publish_qms_release.yml"]
-    w25["2.5 signature git-native fallback<br/>2.5_signature_git_native_fallback.yml"]
     w27["2.7 QMS release signature flow<br/>2.7_qms_release_signature_flow.yml"]
     w28["2.8 publish QMS release tag<br/>2.8_publish_qms_release_tag.yml"]
   end
@@ -124,7 +123,6 @@ flowchart LR
   issue_events --> w32
   manual --> w21
   manual --> w26
-  manual --> w25
   manual --> w28
   manual --> w31
   manual --> w32
@@ -139,7 +137,6 @@ flowchart LR
   signer_ui --> w27
   w26 --> w28
   w28 --> qms_tag
-  signer_ui -. fallback unavailable .-> w25
   w31 --> w32
   w32 --> w33
 ```
@@ -166,7 +163,6 @@ flowchart LR
 | `2.2_publish_qms_records.yml` | `pull_request` (closed, merged) | Waits for signatures, packages changed execution record artifacts under `records/`, groups risk/usability bundles where required, and publishes immutable releases. Files under `records/releases/` are excluded because they belong to the QMS baseline release flow, not the execution-record publication flow. | Active |
 | `2.3_publish_qms_release.yml` | `push` on QMS release tag | Packages the approved repository state, publishes the formal QMS release bundle, closes the linked release-plan issue after successful publication, and dispatches the release-package signature request. It is serialized per release tag and treats an existing immutable release with both expected assets as already published. | Active |
 | `2.4_signature_attestation_title_page.yml` | `issue_comment` | Supports signature-certificate generation for attestation packages. | Active support workflow |
-| `2.5_signature_git_native_fallback.yml` | `workflow_dispatch` | Manual / break-glass fallback signature path if the primary worker flow is unavailable. | Fallback |
 | `2.7_qms_release_signature_flow.yml` | `release`, `issue_comment`, `workflow_dispatch` | Posts release-signature requests on the release-plan issue, binds signatures to the published immutable `QMS-*` release package, publishes the release attestation assets as a separate immutable `sig-qms-release-*` evidence release, and closes the release-plan issue after completion. Non-`QMS-*` GitHub Release events are ignored for request creation. | Active |
 | `2.8_publish_qms_release_tag.yml` | `pull_request` (closed/labeled on QMS release notes), `workflow_dispatch` | Creates the formal `QMS-*` release tag at the merge commit only for merged PRs with `signature/complete`, an approved QMS release-notes record, a matching release-plan issue pointer, and a release-change attribution to that PR. | Active |
 
@@ -206,8 +202,20 @@ Signature requests, attestations, and completion notices are PR or issue comment
 - nobody edited the request or the attestation after posting. A changed request is always a new comment
 - the attestation belongs to this repository and record, and its hash matches both the request and the current record
 - the signer and role are part of the request
+- the GitHub account ID matches `github_id` of the signer in `matrices/signer_registry.json`, if there is one
+- the signature service signed the attestation, once the repository lists a signing key
 
-`matrices/signature_trust.json` is optional. It lists, per repository, earlier repository names (`former_names`) and genuine comments that an earlier app or a person posted (`pinned_comments`, comment ID to SHA-256 of the comment text). Changes to it need the approvals for `matrices/`.
+`matrices/signature_trust.json` is optional. It lists, per repository:
+
+- `signing_keys`: public keys of the signature service with the time they are valid, see the [service guide](../../services/signature-worker/README.md#signing-key)
+- `former_names`: earlier repository names
+- `pinned_comments`: genuine comments that an earlier app or a person posted (comment ID to SHA-256 of the comment text)
+
+Changes to it need the approvals for `matrices/`.
+
+Each published `signed_attestation.json` contains the complete evidence as it was signed. `node tools/verify_signed_attestation.mjs <file>` checks it offline.
+
+If the signature service is unavailable, signatures wait until it is back. Signature requests do not expire.
 
 ## 9. Tag Namespaces
 
