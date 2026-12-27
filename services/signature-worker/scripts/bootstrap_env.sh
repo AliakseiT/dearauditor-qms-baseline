@@ -45,6 +45,7 @@ Optional env keys:
   ALLOWED_OAUTH_PROVIDERS
   REPO_ALIASES_JSON
   QMS_AUTOMATION_BOT_LOGINS
+  PASSKEY_ENABLED
   SIGNATURE_UI_BASE_URL
   PIN_KV_NAMESPACE_ID
   PIN_KV_PREVIEW_NAMESPACE_ID
@@ -254,6 +255,9 @@ sync_wrangler_config_from_env() {
   if ! is_placeholder "$automation_bot_logins"; then
     update_wrangler_string_value "QMS_AUTOMATION_BOT_LOGINS" "$automation_bot_logins"
   fi
+  if ! is_placeholder "${PASSKEY_ENABLED:-}"; then
+    update_wrangler_string_value "PASSKEY_ENABLED" "$PASSKEY_ENABLED"
+  fi
 }
 
 assert_kv_binding_configured() {
@@ -282,6 +286,7 @@ DEFAULT_OAUTH_PROVIDER=${DEFAULT_OAUTH_PROVIDER:-github}
 ALLOWED_OAUTH_PROVIDERS=${ALLOWED_OAUTH_PROVIDERS:-github}
 REPO_ALIASES_JSON=${REPO_ALIASES_JSON:-}
 QMS_AUTOMATION_BOT_LOGINS=${QMS_AUTOMATION_BOT_LOGINS:-}
+PASSKEY_ENABLED=${PASSKEY_ENABLED:-false}
 GITHUB_API_BASE_URL=${GITHUB_API_BASE_URL:-https://api.github.com}
 GITHUB_OAUTH_CLIENT_ID=${GITHUB_OAUTH_CLIENT_ID:-}
 GITHUB_OAUTH_CLIENT_SECRET=${GITHUB_OAUTH_CLIENT_SECRET:-}
@@ -316,6 +321,7 @@ if [[ "$SKIP_GH" -eq 0 ]]; then
   upsert_repo_variable_if_present "$GH_REPO" "PIN_KV_PREVIEW_NAMESPACE_ID" "${PIN_KV_PREVIEW_NAMESPACE_ID:-}"
   upsert_repo_variable_if_present "$GH_REPO" "SIGNATURE_REPO_ALIASES_JSON" "${REPO_ALIASES_JSON:-}"
   upsert_repo_variable_if_present "$GH_REPO" "QMS_AUTOMATION_BOT_LOGINS" "${QMS_AUTOMATION_BOT_LOGINS:-}"
+  upsert_repo_variable_if_present "$GH_REPO" "SIGNATURE_PASSKEY_ENABLED" "${PASSKEY_ENABLED:-}"
   set_repo_secret_if_present "$GH_REPO" "QMS_BOT_APP_ID" "${QMS_BOT_APP_ID:-}"
   set_repo_secret_if_present "$GH_REPO" "QMS_BOT_APP_PRIVATE_KEY" "${QMS_BOT_APP_PRIVATE_KEY:-}"
   set_repo_secret_if_present "$GH_REPO" "CLOUDFLARE_API_TOKEN" "${CLOUDFLARE_API_TOKEN:-}"

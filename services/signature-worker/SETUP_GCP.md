@@ -34,7 +34,7 @@ Firestore TTL deletion can lag by about a day. It is cleanup only: the service r
    ./services/signature-worker/scripts/setup_gcp.sh --project <project-id> --region <region> --repo <owner/repo>
    ```
 
-2. Set the repository variables that the script prints. The workflow also reads the existing secret `QMS_BOT_APP_ID` and the optional variables `SIGNATURE_REPO_ALIASES_JSON` and `QMS_AUTOMATION_BOT_LOGINS`.
+2. Set the repository variables that the script prints. The workflow also reads the existing secret `QMS_BOT_APP_ID` and the optional variables `SIGNATURE_REPO_ALIASES_JSON`, `QMS_AUTOMATION_BOT_LOGINS`, and `SIGNATURE_PASSKEY_ENABLED`.
 
    | Variable | Value |
    |---|---|
@@ -53,7 +53,7 @@ Firestore TTL deletion can lag by about a day. It is cleanup only: the service r
 
 6. Set `SIGNATURE_UI_BASE_URL` to the value of `GCP_SIGNATURE_BASE_URL`. New signature requests then link to Google Cloud.
 
-Signers set a new PIN on their first signature, because PINs are not copied between platforms.
+Signers set a new PIN on their first signature, because PINs are not copied between platforms. Passkeys are not copied either.
 
 ## Roll Back
 

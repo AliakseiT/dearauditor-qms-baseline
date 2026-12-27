@@ -16,6 +16,7 @@ On Cloudflare, Google Cloud, and AWS the provider patches the runtime. On Azure 
 - Accepts stable signer links from QMS workflows and rebuilds signing context from the latest request comment.
 - Uses GitHub OAuth App login for identity verification (`read:user` scope).
 - Enforces a second-factor 6-digit signature PIN stored as salted PBKDF2-SHA256 hash in the platform store (Cloudflare KV, Firestore, DynamoDB, Cosmos DB, or files).
+- Optionally lets signers confirm with a passkey instead of typing the PIN (see [Passkeys](#passkeys)).
 - Expires a PIN 60 days after it is set. The service enforces this on every read; the store TTL only cleans up.
 - Returns `pin_expiring_soon` when less than 7 days remain.
 - Validates signer eligibility against the latest PR signature request comment.
@@ -29,6 +30,7 @@ On Cloudflare, Google Cloud, and AWS the provider patches the runtime. On Azure 
 - `GET /auth/callback`
 - `POST /pin/complete`
 - `POST /api/pin/status`
+- `POST /passkey/complete`, `POST /passkey/enrol`, `POST /passkey/remove` (only when passkeys are enabled)
 
 ## Runtime Configuration
 
@@ -40,6 +42,7 @@ On Cloudflare, Google Cloud, and AWS the provider patches the runtime. On Azure 
 - `ALLOWED_OAUTH_PROVIDERS` (`github`)
 - `REPO_ALIASES_JSON` (optional JSON object for old-slug to current-slug mapping; example: `{"AliakseiT/qms-lite":"AliakseiT/dearauditor-qms-baseline"}`)
 - `QMS_AUTOMATION_BOT_LOGINS` (optional comma-, space-, or newline-separated names of further GitHub Apps whose signature request comments the service accepts)
+- `PASSKEY_ENABLED` (optional; `true` offers passkeys, default `false`)
 - `GITHUB_API_BASE_URL` (optional; default `https://api.github.com`)
 
 ### Worker Secrets
@@ -68,6 +71,59 @@ The committed `wrangler.toml` uses neutral placeholder values. Replace them befo
 The service reads only comments that its own GitHub App (`QMS_BOT_APP_ID`) posted. `QMS_AUTOMATION_BOT_LOGINS` is only needed when the QMS workflows run under a different GitHub App than the service. List the name of that app, with or without `[bot]`.
 
 The Worker script name defaults to `signature-worker`, but adopters can override it with `SIGNATURE_WORKER_NAME` in `.env.local`, the bootstrap script's `--worker-name` flag, or the repository variable `SIGNATURE_WORKER_NAME`. This matters if you are temporarily exposing the service on `workers.dev`, because the public URL format is `<worker-name>.<account-subdomain>.workers.dev`.
+
+## Setup After GitHub Login
+
+The PIN or passkey confirms that the signer is present and means to sign at that moment. It is not independent of the GitHub account: anyone with access to a signer's logged-in GitHub session can set a new PIN or add a passkey, and then sign.
+
+This keeps signing simple. Each attestation records when the PIN or passkey in use was set up (`pin_set_at`, or `credential_enrolled_at` under `passkey`), so one set up just before a signature is visible on that signature. Removing passkeys is not recorded.
+
+Decide in your own `SOP-006` validation whether this is enough for your records. Two-factor authentication on GitHub and locked screens reduce the risk.
+
+## Passkeys
+
+With `PASSKEY_ENABLED=true`, a signer can confirm a signature with Face ID, Touch ID, Windows Hello, or the Android equivalent. The signer still logs in with GitHub first. The PIN stays available on the same page.
+
+PIN and passkey are independent. After the GitHub login, a signer can sign with either one and can set up either one:
+
+1. **Add Passkey on This Device** registers the device. No PIN is needed.
+2. **Sign with Passkey** opens the device prompt and signs.
+3. **Manage passkeys** adds another device or removes all passkeys, for example when a device is lost.
+
+| Rule | Value |
+|---|---|
+| Adding or removing a passkey | In the 10 minutes after a GitHub login for a signature |
+| Validity | 365 days, then add it again (`PASSKEY_TTL_SECONDS` in `src/passkey.ts`) |
+| Passkeys per signer | 5 |
+| What an assertion covers | One signing session: signer, record hash, meaning, and role |
+| Stored data | Credential ID, public key, counter, dates, GitHub ID and login. No biometric data reaches the service |
+
+**What the evidence says.** The device reports that it verified its user. It does not report how: face, fingerprint, and device passcode look the same. The attestation therefore records `user_verified`, not "biometric". It is therefore not evidence of a biometric signature. Whether it meets a regulation such as 21 CFR Part 11 depends on your procedures, registration of signers, and validation, not on this service alone.
+
+A passkey attestation differs from a PIN attestation in these fields:
+
+| Field | Value |
+|---|---|
+| `mode` | `signature_service_github_oauth_passkey` |
+| `auth_method` | `GitHub OAuth App (identity) + QMS passkey (WebAuthn, device user verification)` |
+| `pin_verified` | `false` |
+| `pin_set_at`, `pin_expiring_soon` | Not present |
+| `passkey` | `user_verified`, `credential_id_sha256`, `credential_device_type`, `credential_backed_up`, `credential_enrolled_at`, `rp_id` |
+
+`credential_backed_up: true` means the passkey syncs through the signer's account, such as iCloud Keychain, and works on their other devices.
+
+**Lost device with nothing to sign.** Signers remove passkeys on the signing page, so they need an open signature request. Without one, an administrator can delete all passkeys of a signer (`gh api users/<login> --jq .id` gives the ID):
+
+- Cloudflare: `npx wrangler kv key delete "passkey:v1:gh:<github-user-id>" --binding PIN_KV --remote` in `services/signature-worker`
+- Google Cloud: delete document `passkey:v1:gh:<github-user-id>` from collection `signature_credentials` in database `signature-worker`
+- AWS: `aws dynamodb delete-item --table-name signature-worker --key '{"id":{"S":"passkey:v1:gh:<github-user-id>"}}'`
+- Azure: delete item `passkey:v1:gh:<github-user-id>` from container `signature_credentials` in the Cosmos DB Data Explorer. The administrator first needs the Cosmos DB data contributor role on the account
+- Docker: `docker exec signature-worker rm "/data/passkey%3Av1%3Agh%3A<github-user-id>.json"`
+
+**Before enabling:**
+
+- Validate the change under `SOP-006`, and set repository variable `SIGNATURE_PASSKEY_ENABLED=true` for the deploy workflows, or `PASSKEY_ENABLED=true` on a Docker host.
+- Settle on the final hostname. Passkeys are bound to the host in `PUBLIC_BASE_URL`; after a change of host, signers add their passkeys again or use a PIN.
 
 ## GitHub OAuth App
 
