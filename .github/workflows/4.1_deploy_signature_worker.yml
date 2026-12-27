@@ -40,6 +40,7 @@ jobs:
           SIGNATURE_UI_BASE_URL: ${{ vars.SIGNATURE_UI_BASE_URL }}
           SIGNATURE_REPO_ALIASES_JSON: ${{ vars.SIGNATURE_REPO_ALIASES_JSON }}
           QMS_AUTOMATION_BOT_LOGINS: ${{ vars.QMS_AUTOMATION_BOT_LOGINS }}
+          SIGNATURE_PASSKEY_ENABLED: ${{ vars.SIGNATURE_PASSKEY_ENABLED }}
         run: |
           python3 - <<'PY'
           from pathlib import Path
@@ -54,6 +55,7 @@ jobs:
               "PUBLIC_BASE_URL": os.environ.get("SIGNATURE_UI_BASE_URL", "").strip(),
               "REPO_ALIASES_JSON": os.environ.get("SIGNATURE_REPO_ALIASES_JSON", "").strip() or "{\"AliakseiT/qms-lite\":\"AliakseiT/dearauditor-qms-baseline\"}",
               "QMS_AUTOMATION_BOT_LOGINS": os.environ.get("QMS_AUTOMATION_BOT_LOGINS", "").strip(),
+              "PASSKEY_ENABLED": os.environ.get("SIGNATURE_PASSKEY_ENABLED", "").strip() or "false",
           }
 
           required_keys = ("id", "preview_id", "PUBLIC_BASE_URL")

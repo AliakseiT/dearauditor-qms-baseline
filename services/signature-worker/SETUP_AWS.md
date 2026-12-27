@@ -34,7 +34,7 @@ DynamoDB TTL deletion can lag by a few days. It is cleanup only: the service rej
    ./services/signature-worker/scripts/setup_aws.sh --region <region> --repo <owner/repo>
    ```
 
-2. Set the repository variables that the script prints. The workflow also reads the existing secret `QMS_BOT_APP_ID` and the optional variables `SIGNATURE_REPO_ALIASES_JSON` and `QMS_AUTOMATION_BOT_LOGINS`.
+2. Set the repository variables that the script prints. The workflow also reads the existing secret `QMS_BOT_APP_ID` and the optional variables `SIGNATURE_REPO_ALIASES_JSON`, `QMS_AUTOMATION_BOT_LOGINS`, and `SIGNATURE_PASSKEY_ENABLED`.
 
    | Variable | Value |
    |---|---|
@@ -52,7 +52,7 @@ DynamoDB TTL deletion can lag by a few days. It is cleanup only: the service rej
 
 6. Set `SIGNATURE_UI_BASE_URL` to the value of `AWS_SIGNATURE_BASE_URL`. New signature requests then link to AWS.
 
-Signers set a new PIN on their first signature, because PINs are not copied between platforms.
+Signers set a new PIN on their first signature, because PINs are not copied between platforms. Passkeys are not copied either.
 
 A function URL has no domain of its own; a custom domain needs CloudFront in front of it. The account's Lambda concurrency limit is the only cap on parallel requests. Set reserved concurrency on the function for a lower one.
 

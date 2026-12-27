@@ -1,3 +1,5 @@
+import { PASSKEY_SCRIPT } from "./passkey-page.ts";
+import { PasskeyService, type PasskeyUser } from "./passkey.ts";
 import type { PinStore } from "./pin-store.ts";
 
 export interface Env {
@@ -15,6 +17,8 @@ export interface Env {
   SIGNATURE_STATE_SECRET: string;
   PIN_PEPPER: string;
   GITHUB_API_BASE_URL?: string;
+  /** "true" offers passkeys next to the PIN. Off by default: enable after validation. */
+  PASSKEY_ENABLED?: string;
   PIN_KV: PinStore;
 }
 
@@ -60,6 +64,16 @@ interface PinSessionState {
   iat: number;
   exp_state: number;
   nonce: string;
+}
+
+type SessionState = OAuthState | PinSessionState | RepostSessionState;
+
+/** The confirmation that the signer gave, as it is recorded and shown. */
+interface SignatureFactor {
+  mode: string;
+  authMethod: string;
+  evidence: Record<string, unknown>;
+  pinStatus: PinStatus | null;
 }
 
 interface RepostSessionState {
@@ -152,7 +166,7 @@ const DEFAULT_REPO_ALIASES = {
   "aliakseit/qms-lite": "AliakseiT/dearauditor-qms-baseline",
 } as const;
 const PIN_EXPLANATION_TEXT =
-  "This 6-digit PIN acts as your secure electronic signature component for the Quality Management System, ensuring your approvals meet strict regulatory and FDA compliance standards without forcing you to re-authenticate with GitHub for every single signature.";
+  "Your 6-digit PIN confirms each signature: that you are present and mean to sign this record. Choose one that only you know, and never share it.";
 const PROJECT_REPO_URL = "https://github.com/AliakseiT/dearauditor-qms-baseline";
 const githubInstallationTokenCache = new Map<string, { token: string; expiresAtEpoch: number }>();
 const githubCanonicalRepoCache = new Map<string, string>();
@@ -189,6 +203,15 @@ export async function handleRequest(request: Request, env: Env): Promise<Respons
     }
     if (path === "/pin/setup" && request.method === "POST") {
       return await handlePinSetup(request, env);
+    }
+    if (path === "/passkey/complete" && request.method === "POST") {
+      return await handlePasskeyComplete(request, env);
+    }
+    if (path === "/passkey/enrol" && request.method === "POST") {
+      return await handlePasskeyEnrol(request, env);
+    }
+    if (path === "/passkey/remove" && request.method === "POST") {
+      return await handlePasskeyRemove(request, env);
     }
     if (path === "/attestation/repost" && request.method === "POST") {
       return await handleAttestationRepost(request, env);
@@ -344,7 +367,6 @@ async function handleAuthCallback(request: Request, env: Env): Promise<Response>
     }), 200);
   }
 
-  const pinStatus = await getPinStatus(env, Number(user.id || 0), signerLogin);
   const sessionState: PinSessionState = {
     type: "pin_session",
     full_name: registryFullName,
@@ -362,6 +384,7 @@ async function handleAuthCallback(request: Request, env: Env): Promise<Response>
   const sessionToken = await signToken(sessionState, env.SIGNATURE_STATE_SECRET);
 
   if (apiMode || wantsJson(request)) {
+    const pinStatus = await getPinStatus(env, sessionState.signer_id, signerLogin);
     return json({
       ok: true,
       requires_pin_setup: !pinStatus.active,
@@ -377,19 +400,26 @@ async function handleAuthCallback(request: Request, env: Env): Promise<Response>
     });
   }
 
-  if (!pinStatus.active) {
-    return html(renderPinSetupPage(sessionState, sessionToken, resolveWorkerVersion(env)), 200);
-  }
-  return html(
-    renderPinVerifyPage(
-      sessionState,
-      sessionToken,
-      pinStatus.expiringSoon,
-      pinStatus.expiresAtEpoch,
-      resolveWorkerVersion(env)
-    ),
-    200
-  );
+  return signingPage(env, sessionState, sessionToken);
+}
+
+/**
+ * The page after GitHub login. PIN and passkey are independent: either one
+ * confirms the signature, and either one can be set up here.
+ */
+async function signingPage(env: Env, session: PinSessionState, sessionToken: string, notice = ""): Promise<Response> {
+  const user = passkeyUser(session);
+  const pinStatus = await getPinStatus(env, session.signer_id, session.signer_login);
+  const passkeys = passkeyService(env);
+  const passkeyCount = passkeys ? await passkeys.count(user) : 0;
+  const signingOptions = passkeys && passkeyCount > 0 ? await passkeys.signingOptions(user, sessionToken) : null;
+  const passkeyPanel = passkeys
+    ? renderPasskeyPanel(await passkeys.enrolmentOptions(user, session.full_name, sessionToken), passkeyCount, sessionToken)
+    : "";
+  const version = resolveWorkerVersion(env);
+  return html(pinStatus.active || signingOptions
+    ? renderConfirmPage(session, sessionToken, pinStatus, signingOptions, passkeyPanel, notice, version)
+    : renderPinSetupPage(session, sessionToken, version, passkeyPanel, notice));
 }
 
 async function handlePinComplete(request: Request, env: Env): Promise<Response> {
@@ -400,22 +430,12 @@ async function handlePinComplete(request: Request, env: Env): Promise<Response> 
   const mode = String(form.get("mode") || "verify").trim().toLowerCase();
   const pin = String(form.get("pin") || "").trim();
   const pinConfirm = String(form.get("pin_confirm") || "").trim();
-  const responseFormat = String(form.get("response_format") || "").trim().toLowerCase();
 
-  if (!sessionToken) {
-    throw new Error("Missing signature PIN session token.");
-  }
-
-  const session = (await verifyToken(sessionToken, env.SIGNATURE_STATE_SECRET)) as PinSessionState;
-  if (session.type !== "pin_session") {
-    throw new Error("Invalid PIN session token.");
-  }
-  if (session.exp_state < nowEpoch()) {
-    throw new Error("PIN session expired. Restart signing from the latest record link.");
-  }
+  const session = await readPinSession(sessionToken, env);
 
   const pinStatusBefore = await getPinStatus(env, session.signer_id, session.signer_login);
   const setupRequired = !pinStatusBefore.active;
+  let pinSetAtEpoch: number;
 
   if (!/^\d{6}$/.test(pin)) {
     throw new Error("PIN must be exactly 6 digits.");
@@ -428,7 +448,7 @@ async function handlePinComplete(request: Request, env: Env): Promise<Response> 
     if (pin !== pinConfirm) {
       throw new Error("PIN and confirmation do not match.");
     }
-    await writePinRecord(env, session.signer_id, session.signer_login, pin);
+    pinSetAtEpoch = await writePinRecord(env, session.signer_id, session.signer_login, pin);
   } else {
     if (!pinStatusBefore.record) {
       throw new Error("PIN record not found. Please set up a new PIN.");
@@ -441,10 +461,95 @@ async function handlePinComplete(request: Request, env: Env): Promise<Response> 
     if (!timingSafeEqual(inputHash, pinStatusBefore.record.pin_hash_hex)) {
       throw new Error("Invalid PIN.");
     }
+    pinSetAtEpoch = pinStatusBefore.record.created_at_epoch;
   }
 
   const pinStatusAfter = await getPinStatus(env, session.signer_id, session.signer_login);
+  return recordSignature(request, form, env, session, {
+    mode: "cloudflare_worker_github_oauth_pin",
+    authMethod: session.auth_method,
+    evidence: {
+      pin_verified: true,
+      pin_set_at: new Date(pinSetAtEpoch * 1000).toISOString(),
+      pin_expiring_soon: pinStatusAfter.expiringSoon,
+    },
+    pinStatus: pinStatusAfter,
+  });
+}
 
+async function handlePasskeyComplete(request: Request, env: Env): Promise<Response> {
+  assertBaseConfig(env);
+  const passkeys = requirePasskeyService(env);
+  const form = await request.formData();
+  const sessionToken = String(form.get("session_token") || "").trim();
+  const session = await readPinSession(sessionToken, env);
+  const passkey = await passkeys.verifySigning(passkeyUser(session), sessionToken, String(form.get("credential") || ""));
+  return recordSignature(request, form, env, session, {
+    mode: "signature_service_github_oauth_passkey",
+    authMethod: "GitHub OAuth App (identity) + QMS passkey (WebAuthn, device user verification)",
+    evidence: { pin_verified: false, passkey },
+    pinStatus: null,
+  });
+}
+
+async function handlePasskeyEnrol(request: Request, env: Env): Promise<Response> {
+  assertBaseConfig(env);
+  const passkeys = requirePasskeyService(env);
+  const form = await request.formData();
+  const sessionToken = String(form.get("session_token") || "").trim();
+  const session = await readPinSession(sessionToken, env);
+  await passkeys.enrol(passkeyUser(session), sessionToken, String(form.get("credential") || ""));
+  return signingPage(env, session, sessionToken, "Passkey added. Nothing is signed yet: confirm below to sign.");
+}
+
+async function handlePasskeyRemove(request: Request, env: Env): Promise<Response> {
+  assertBaseConfig(env);
+  const passkeys = requirePasskeyService(env);
+  const form = await request.formData();
+  const sessionToken = String(form.get("session_token") || "").trim();
+  const session = await readPinSession(sessionToken, env);
+  await passkeys.removeAll(passkeyUser(session));
+  return signingPage(env, session, sessionToken, "Your passkeys were removed. You can also delete them in your device's password settings.");
+}
+
+function passkeyService(env: Env): PasskeyService | null {
+  const enabled = String(env.PASSKEY_ENABLED || "").trim().toLowerCase() === "true";
+  return enabled ? new PasskeyService(env.PIN_KV, env.PUBLIC_BASE_URL) : null;
+}
+
+function requirePasskeyService(env: Env): PasskeyService {
+  const service = passkeyService(env);
+  if (!service) throw new Error("Unknown route.");
+  return service;
+}
+
+function passkeyUser(session: PinSessionState): PasskeyUser {
+  return { id: session.signer_id, login: session.signer_login };
+}
+
+async function readPinSession(sessionToken: string, env: Env): Promise<PinSessionState> {
+  if (!sessionToken) {
+    throw new Error("Missing signature PIN session token.");
+  }
+  const session = (await verifyToken(sessionToken, env.SIGNATURE_STATE_SECRET)) as PinSessionState;
+  if (session.type !== "pin_session") {
+    throw new Error("Invalid PIN session token.");
+  }
+  if (session.exp_state < nowEpoch()) {
+    throw new Error("PIN session expired. Restart signing from the latest record link.");
+  }
+  return session;
+}
+
+/** Posts the attestation for a confirmed signer, or reports the one already on record. */
+async function recordSignature(
+  request: Request,
+  form: FormData,
+  env: Env,
+  session: PinSessionState,
+  factor: SignatureFactor
+): Promise<Response> {
+  const { pinStatus } = factor;
   const repoToken = await resolveRepoAccessToken(session.ctx.repo, env);
   const matches = await listMatchingAttestations(session.ctx, repoToken, env);
   const duplicate = findAttestationForSigner(matches, session.signer_login);
@@ -459,7 +564,7 @@ async function handlePinComplete(request: Request, env: Env): Promise<Response> 
   if (!duplicate) {
     const attestation = {
       version: "PART11-CF-WORKER-V2",
-      mode: "cloudflare_worker_github_oauth_pin",
+      mode: factor.mode,
       repository: session.ctx.repo,
       record_type: session.ctx.record_type,
       record_number: Number.parseInt(session.ctx.pr, 10),
@@ -478,9 +583,8 @@ async function handlePinComplete(request: Request, env: Env): Promise<Response> 
       signature_index: Number.parseInt(session.ctx.signature_index, 10),
       request_comment_id: session.request_comment_id,
       request_comment_url: session.request_comment_url,
-      auth_method: session.auth_method,
-      pin_verified: true,
-      pin_expiring_soon: pinStatusAfter.expiringSoon,
+      auth_method: factor.authMethod,
+      ...factor.evidence,
       linked_to_record: {
         type: session.ctx.record_type,
         number: Number.parseInt(session.ctx.pr, 10),
@@ -505,6 +609,7 @@ async function handlePinComplete(request: Request, env: Env): Promise<Response> 
     );
   }
 
+  const responseFormat = String(form.get("response_format") || "").trim().toLowerCase();
   const wantsJsonResponse = responseFormat === "json" || wantsJson(request);
   if (wantsJsonResponse) {
     return json({
@@ -513,12 +618,14 @@ async function handlePinComplete(request: Request, env: Env): Promise<Response> 
       attestation_id: attestationId,
       repost_available: alreadySigned,
       repost_session_token: repostToken || undefined,
-      pin_expiring_soon: pinStatusAfter.expiringSoon,
-      pin_expires_at_epoch: pinStatusAfter.expiresAtEpoch,
-      pin_policy: {
-        ttl_seconds: PIN_TTL_SECONDS,
-        warning_window_seconds: PIN_WARNING_SECONDS,
-      },
+      ...(pinStatus && {
+        pin_expiring_soon: pinStatus.expiringSoon,
+        pin_expires_at_epoch: pinStatus.expiresAtEpoch,
+        pin_policy: {
+          ttl_seconds: PIN_TTL_SECONDS,
+          warning_window_seconds: PIN_WARNING_SECONDS,
+        },
+      }),
       record_type: session.ctx.record_type,
       record_number: Number.parseInt(session.ctx.pr, 10),
       pr_number: Number.parseInt(session.ctx.pr, 10),
@@ -544,7 +651,7 @@ async function handlePinComplete(request: Request, env: Env): Promise<Response> 
     statusMessage: alreadySigned
       ? "This signature is already on record. If you need to retrigger downstream automation, you can re-post the existing attestation without creating a new signature."
       : "",
-    pinExpiringSoon: pinStatusAfter.expiringSoon,
+    pinExpiringSoon: Boolean(pinStatus?.expiringSoon),
     repostToken: repostToken || undefined,
     workerVersion: resolveWorkerVersion(env),
   }), 200);
@@ -554,16 +661,7 @@ async function handlePinSetup(request: Request, env: Env): Promise<Response> {
   assertBaseConfig(env);
   const form = await request.formData();
   const sessionToken = String(form.get("session_token") || "").trim();
-  if (!sessionToken) {
-    throw new Error("Missing signature PIN session token.");
-  }
-  const session = (await verifyToken(sessionToken, env.SIGNATURE_STATE_SECRET)) as PinSessionState;
-  if (session.type !== "pin_session") {
-    throw new Error("Invalid PIN session token.");
-  }
-  if (session.exp_state < nowEpoch()) {
-    throw new Error("PIN session expired. Restart signing from the latest record link.");
-  }
+  const session = await readPinSession(sessionToken, env);
   return html(renderPinSetupPage(session, sessionToken, resolveWorkerVersion(env)), 200);
 }
 
@@ -716,13 +814,13 @@ function buildRepostSessionState(
   };
 }
 
-async function signToken(payload: OAuthState | PinSessionState | RepostSessionState, secret: string): Promise<string> {
+async function signToken(payload: SessionState, secret: string): Promise<string> {
   const encoded = base64UrlEncode(new TextEncoder().encode(JSON.stringify(payload)));
   const signature = await hmacHexAsync(encoded, secret);
   return `${encoded}.${signature}`;
 }
 
-async function verifyToken(token: string, secret: string): Promise<OAuthState | PinSessionState | RepostSessionState> {
+async function verifyToken(token: string, secret: string): Promise<SessionState> {
   const parts = token.split(".");
   if (parts.length !== 2) throw new Error("Invalid token.");
   const [encoded, sig] = parts;
@@ -736,9 +834,9 @@ async function verifyToken(token: string, secret: string): Promise<OAuthState | 
   } catch {
     throw new Error("Invalid token encoding.");
   }
-  let parsed: OAuthState | PinSessionState | RepostSessionState;
+  let parsed: SessionState;
   try {
-    parsed = JSON.parse(new TextDecoder().decode(bytes)) as OAuthState | PinSessionState | RepostSessionState;
+    parsed = JSON.parse(new TextDecoder().decode(bytes)) as SessionState;
   } catch {
     throw new Error("Invalid token payload.");
   }
@@ -1362,7 +1460,7 @@ async function getPinStatus(env: Env, githubUserId: number, githubLogin: string)
   };
 }
 
-async function writePinRecord(env: Env, githubUserId: number, githubLogin: string, pin: string): Promise<void> {
+async function writePinRecord(env: Env, githubUserId: number, githubLogin: string, pin: string): Promise<number> {
   if (!/^\d{6}$/.test(pin)) {
     throw new Error("PIN must be exactly 6 digits.");
   }
@@ -1382,6 +1480,7 @@ async function writePinRecord(env: Env, githubUserId: number, githubLogin: strin
   await env.PIN_KV.put(pinKvKey(githubUserId), JSON.stringify(payload), {
     expirationTtl: PIN_TTL_SECONDS,
   });
+  return createdAt;
 }
 
 function pinMaterial(pin: string, pepper: string): string {
@@ -1849,6 +1948,29 @@ function classifyError(error: unknown): ErrorPresentation {
     };
   }
 
+  if (normalized.includes("passkey verification failed")) {
+    return {
+      status: 403,
+      title: "Passkey verification failed",
+      summary: "The passkey confirmation was not accepted, so nothing was signed.",
+      nextSteps: [
+        "Open the latest signature link and try again, or use your PIN.",
+        "If this device keeps failing, remove your passkeys on the signing page and add this device again.",
+      ],
+      technicalDetails: details,
+    };
+  }
+
+  if (normalized.includes("passkey setup failed")) {
+    return {
+      status: 400,
+      title: "The passkey was not added",
+      summary: "This device could not be added, and nothing was signed.",
+      nextSteps: ["Open the latest signature link and try again, or use a PIN."],
+      technicalDetails: details,
+    };
+  }
+
   if (normalized.includes("invalid pin")) {
     return {
       status: 403,
@@ -2108,9 +2230,9 @@ function renderSignPage(
     .section { padding: 18px 20px; border-top: 1px solid var(--line); }
     .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
     .k { font-size: 12px; text-transform: uppercase; color: var(--muted); letter-spacing: .04em; }
-    .v { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 13px; background: #f4f7fe; border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; }
+    .v { overflow-wrap: anywhere; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 13px; background: #f4f7fe; border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; }
     label { display: block; font-weight: 650; margin-bottom: 8px; }
-    input[type="text"] { width: 100%; padding: 12px; border: 1px solid #b8c6e2; border-radius: 10px; font-size: 16px; }
+    input[type="text"] { box-sizing: border-box; width: 100%; padding: 12px; border: 1px solid #b8c6e2; border-radius: 10px; font-size: 16px; }
     .hint { margin-top: 6px; color: var(--muted); font-size: 13px; }
     .btn { margin-top: 14px; border: none; border-radius: 10px; padding: 12px 16px; font-size: 15px; font-weight: 650; background: var(--action); color: var(--action-ink); cursor: pointer; }
     .btn:hover { filter: brightness(1.08); }
@@ -2200,16 +2322,23 @@ function renderSignPage(
 </html>`;
 }
 
-function renderPinSetupPage(session: PinSessionState, sessionToken: string, workerVersion: string): string {
+function renderPinSetupPage(
+  session: PinSessionState,
+  sessionToken: string,
+  workerVersion: string,
+  passkeyPanel = "",
+  notice = ""
+): string {
   const formAction = `/pin/complete`;
   const recordUrl = `https://github.com/${session.ctx.repo}/issues/${session.ctx.pr}`;
   const recordTypeLabel = session.ctx.record_type === "issue" ? "Issue" : "Pull Request";
+  const pinExplanation = `<p class="explain">${escapeHtml(PIN_EXPLANATION_TEXT)}</p>`;
   return `<!doctype html>
 <html lang="en">
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>Set QMS Signature PIN</title>
+  <title>${passkeyPanel ? "Set Up Signing" : "Set QMS Signature PIN"}</title>
   <style>
     body { margin: 0; font: 16px/1.45 "Segoe UI", "Avenir Next", sans-serif; background: #f4f8ff; color: #15223a; }
     .wrap { max-width: 760px; margin: 34px auto; padding: 0 16px; }
@@ -2218,9 +2347,9 @@ function renderPinSetupPage(session: PinSessionState, sessionToken: string, work
     .body { padding: 16px 20px; }
     .explain { background: #eef5ff; border: 1px solid #c9daf8; border-radius: 10px; padding: 12px; color: #21375f; }
     .k { color: #4d5f84; font-size: 13px; margin-top: 8px; }
-    .v { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 13px; background: #f2f6ff; border: 1px solid #d6deef; border-radius: 8px; padding: 8px; }
+    .v { overflow-wrap: anywhere; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 13px; background: #f2f6ff; border: 1px solid #d6deef; border-radius: 8px; padding: 8px; }
     label { display: block; margin-top: 12px; font-weight: 600; }
-    input[type="password"] { width: 100%; margin-top: 6px; padding: 12px; border: 1px solid #b8c6e2; border-radius: 10px; font-size: 16px; letter-spacing: .2em; }
+    input[type="password"] { box-sizing: border-box; width: 100%; margin-top: 6px; padding: 12px; border: 1px solid #b8c6e2; border-radius: 10px; font-size: 16px; letter-spacing: .2em; }
     .hint { color: #5d6f92; font-size: 13px; margin-top: 6px; }
     .btn { margin-top: 14px; border: none; border-radius: 10px; padding: 12px 16px; font-size: 15px; font-weight: 650; background: #0f3d7a; color: #fff; cursor: pointer; }
     .btn[disabled] { opacity: .68; cursor: not-allowed; }
@@ -2231,13 +2360,15 @@ function renderPinSetupPage(session: PinSessionState, sessionToken: string, work
 <body>
   <div class="wrap">
     <div class="card">
-      <div class="head"><h2>Set Your QMS Signature PIN</h2></div>
+      <div class="head"><h2>${passkeyPanel ? "Choose How You Sign" : "Set Your QMS Signature PIN"}</h2></div>
       <div class="body">
-        <p class="explain">${escapeHtml(PIN_EXPLANATION_TEXT)}</p>
+        ${renderNotice(notice)}
+        ${passkeyPanel ? "" : pinExplanation}
         <div class="k">Repository / ${escapeHtml(recordTypeLabel)}</div><div class="v">${escapeHtml(session.ctx.repo)} #${escapeHtml(session.ctx.pr)}</div>
         <div class="k">Signer</div><div class="v">${escapeHtml(session.full_name)} (@${escapeHtml(session.signer_login)})</div>
         <div class="k">Role / Meaning</div><div class="v">${escapeHtml(session.ctx.role)} / ${escapeHtml(session.ctx.meaning)}</div>
 
+        ${passkeyPanel && `${passkeyPanel}<h3 style="margin:22px 0 0;">Or set a PIN</h3>${pinExplanation}`}
         <form action="${escapeHtml(formAction)}" method="post" data-submit-guard="1">
           <input type="hidden" name="session_token" value="${escapeHtml(sessionToken)}" />
           <input type="hidden" name="mode" value="setup" />
@@ -2296,23 +2427,77 @@ function renderPinSetupPage(session: PinSessionState, sessionToken: string, work
         window.setTimeout(function () { unlock(target); }, UNLOCK_MS);
       });
     })();
-  </script>
+  </script>${passkeyPanel ? PASSKEY_SCRIPT : ""}
 </body>
 </html>`;
 }
 
-function renderPinVerifyPage(
+function renderNotice(notice: string): string {
+  return notice && `<p role="status" style="background:#eaf7ee;border:1px solid #b9dfc4;border-radius:10px;padding:10px;color:#1d5b31;">${escapeHtml(notice)}</p>`;
+}
+
+/** Adds this device, and removes the signer's passkeys if there are any. */
+function renderPasskeyPanel(enrolmentOptions: object, count: number, sessionToken: string): string {
+  const session = `<input type="hidden" name="session_token" value="${escapeHtml(sessionToken)}" />`;
+  const addForm = `<form action="/passkey/enrol" method="post" data-passkey="create" data-options="${escapeHtml(JSON.stringify(enrolmentOptions))}">
+          ${session}
+          <input type="hidden" name="credential" value="" />
+          <button class="btn" type="submit">Add Passkey on This Device</button>
+          <div class="hint" role="status"></div>
+        </form>`;
+  if (count === 0) {
+    return `<div style="margin-top:18px;border-top:1px solid #d6deef;padding-top:14px;">
+        <strong>Sign with your face or fingerprint</strong>
+        <div class="hint">Your device does the check and never sends biometric data to this service.</div>
+        ${addForm}
+      </div>`;
+  }
+  return `<details style="margin-top:18px;border-top:1px solid #d6deef;padding-top:14px;">
+        <summary>Manage passkeys (${count})</summary>
+        ${addForm}
+        <form action="/passkey/remove" method="post" data-submit-guard="1">
+          ${session}
+          <button class="btn" type="submit" data-processing-text="Removing..." style="background:#fff;color:#8d2f25;border:1px solid #efc3bb;">Remove All My Passkeys</button>
+        </form>
+      </details>`;
+}
+
+function renderConfirmPage(
   session: PinSessionState,
   sessionToken: string,
-  expiringSoon: boolean,
-  expiresAtEpoch: number | null,
+  pinStatus: PinStatus,
+  passkeyOptions: object | null,
+  passkeyPanel: string,
+  notice: string,
   workerVersion: string
 ): string {
+  const { expiringSoon, expiresAtEpoch } = pinStatus;
   const formAction = `/pin/complete`;
   const expiryText = expiresAtEpoch ? new Date(expiresAtEpoch * 1000).toISOString() : "n/a";
   const recordTypeLabel = session.ctx.record_type === "issue" ? "Issue" : "Pull Request";
   const warning = expiringSoon
     ? `<p style="background:#fff4e5;border:1px solid #ffd39b;border-radius:10px;padding:10px;color:#7a4a00;">Warning: your QMS signature PIN expires in less than 7 days (expires at ${escapeHtml(expiryText)}).</p>`
+    : "";
+  const passkeyForm = passkeyOptions
+    ? `<form action="/passkey/complete" method="post" data-passkey="get" data-options="${escapeHtml(JSON.stringify(passkeyOptions))}">
+          <input type="hidden" name="session_token" value="${escapeHtml(sessionToken)}" />
+          <input type="hidden" name="credential" value="" />
+          <button class="btn" type="submit">Sign with Passkey</button>
+          <div class="hint">Your device checks your face, fingerprint, or device passcode.</div>
+          <div class="hint" role="status"></div>
+        </form>`
+    : "";
+  const pinForm = pinStatus.active
+    ? `<div class="k">PIN Expiration (UTC)</div><div class="v">${escapeHtml(expiryText)}</div>
+
+        <form action="${escapeHtml(formAction)}" method="post" data-submit-guard="1">
+          <input type="hidden" name="session_token" value="${escapeHtml(sessionToken)}" />
+          <input type="hidden" name="mode" value="verify" />
+          <label for="pin">${passkeyOptions ? "Or enter your 6-digit PIN" : "Enter your 6-digit PIN"}</label>
+          <input id="pin" name="pin" type="password" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" required />
+          <div class="hint">This PIN is your second electronic signature factor for QMS approvals.</div>
+          <button class="btn" type="submit" data-processing-text="Verifying...">Verify PIN and Sign</button>
+        </form>`
     : "";
   return `<!doctype html>
 <html lang="en">
@@ -2327,9 +2512,9 @@ function renderPinVerifyPage(
     .head { padding: 16px 20px; background: #123260; color: #fff; border-radius: 14px 14px 0 0; }
     .body { padding: 16px 20px; }
     .k { color: #4d5f84; font-size: 13px; margin-top: 8px; }
-    .v { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 13px; background: #f2f6ff; border: 1px solid #d6deef; border-radius: 8px; padding: 8px; }
+    .v { overflow-wrap: anywhere; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 13px; background: #f2f6ff; border: 1px solid #d6deef; border-radius: 8px; padding: 8px; }
     label { display: block; margin-top: 12px; font-weight: 600; }
-    input[type="password"] { width: 100%; margin-top: 6px; padding: 12px; border: 1px solid #b8c6e2; border-radius: 10px; font-size: 16px; letter-spacing: .2em; }
+    input[type="password"] { box-sizing: border-box; width: 100%; margin-top: 6px; padding: 12px; border: 1px solid #b8c6e2; border-radius: 10px; font-size: 16px; letter-spacing: .2em; }
     .hint { color: #5d6f92; font-size: 13px; margin-top: 6px; }
     .btn { margin-top: 14px; border: none; border-radius: 10px; padding: 12px 16px; font-size: 15px; font-weight: 650; background: #0f3d7a; color: #fff; cursor: pointer; }
     .btn[disabled] { opacity: .68; cursor: not-allowed; }
@@ -2341,26 +2526,20 @@ function renderPinVerifyPage(
 <body>
   <div class="wrap">
     <div class="card">
-      <div class="head"><h2>Confirm Signature with PIN</h2></div>
+      <div class="head"><h2>${passkeyOptions ? "Confirm Signature" : "Confirm Signature with PIN"}</h2></div>
       <div class="body">
+        ${renderNotice(notice)}
         ${warning}
         <div class="k">Repository / ${escapeHtml(recordTypeLabel)}</div><div class="v">${escapeHtml(session.ctx.repo)} #${escapeHtml(session.ctx.pr)}</div>
         <div class="k">Signer</div><div class="v">${escapeHtml(session.full_name)} (@${escapeHtml(session.signer_login)})</div>
         <div class="k">Role / Meaning</div><div class="v">${escapeHtml(session.ctx.role)} / ${escapeHtml(session.ctx.meaning)}</div>
-        <div class="k">PIN Expiration (UTC)</div><div class="v">${escapeHtml(expiryText)}</div>
-
-        <form action="${escapeHtml(formAction)}" method="post" data-submit-guard="1">
-          <input type="hidden" name="session_token" value="${escapeHtml(sessionToken)}" />
-          <input type="hidden" name="mode" value="verify" />
-          <label for="pin">Enter your 6-digit PIN</label>
-          <input id="pin" name="pin" type="password" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" required />
-          <div class="hint">This PIN is your second electronic signature factor for QMS approvals.</div>
-          <button class="btn" type="submit" data-processing-text="Verifying...">Verify PIN and Sign</button>
-        </form>
+        ${passkeyForm}
+        ${pinForm}
         <form action="/pin/setup" method="post" data-reset-form="1">
           <input type="hidden" name="session_token" value="${escapeHtml(sessionToken)}" />
         </form>
-        <a href="#" class="secondary-link" data-reset-link="1">Reset PIN</a>
+        <a href="#" class="secondary-link" data-reset-link="1">${pinStatus.active ? "Reset PIN" : "Set a PIN instead"}</a>
+        ${passkeyPanel}
         <div class="version">Worker version: ${escapeHtml(workerVersion)}</div>
       </div>
     </div>
@@ -2371,7 +2550,6 @@ function renderPinVerifyPage(
       var forms = document.querySelectorAll('form[data-submit-guard]');
       var resetForm = document.querySelector('form[data-reset-form]');
       var resetLink = document.querySelector('[data-reset-link]');
-      if (!forms.length) return;
       var disableForm = function (form) {
         var submits = form.querySelectorAll('button[type="submit"], input[type="submit"]');
         submits.forEach(function (submit) {
@@ -2434,7 +2612,7 @@ function renderPinVerifyPage(
         });
       }
     })();
-  </script>
+  </script>${passkeyPanel ? PASSKEY_SCRIPT : ""}
 </body>
 </html>`;
 }
@@ -2487,7 +2665,7 @@ function renderSuccessPage(input: {
     .head { padding: 16px 20px; background: #123260; color: #fff; border-radius: 14px 14px 0 0; }
     .body { padding: 16px 20px; }
     .k { color: #4d5f84; font-size: 13px; margin-top: 8px; }
-    .v { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 13px; background: #f2f6ff; border: 1px solid #d6deef; border-radius: 8px; padding: 8px; }
+    .v { overflow-wrap: anywhere; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 13px; background: #f2f6ff; border: 1px solid #d6deef; border-radius: 8px; padding: 8px; }
     .btn { margin-top: 14px; border: none; border-radius: 10px; padding: 12px 16px; font-size: 15px; font-weight: 650; background: #0f3d7a; color: #fff; cursor: pointer; }
     .btn[disabled] { opacity: .68; cursor: not-allowed; }
     .version { margin-top: 14px; color: #5d6f92; font-size: 12px; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
