@@ -24,6 +24,8 @@ export interface RepositoryTrust {
   former_names?: string[];
   pinned_comments?: Record<string, string>;
   signing_keys?: TrustedSigningKey[];
+  /** Issue that gets security events as comments, such as "acme/qms-security#1". */
+  security_log?: string;
 }
 
 export interface SignerProfile {

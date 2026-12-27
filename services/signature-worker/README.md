@@ -112,11 +112,27 @@ Without a signing key, an attestation is genuine if the QMS GitHub App posted it
 
 **Check a published signature:** `node tools/verify_signed_attestation.mjs signed_attestation.json` checks the signatures in a downloaded release file, without this service and without GitHub.
 
+## Security Log
+
+After 5 wrong PINs, PIN entry is paused for up to 15 minutes, also for setting a new PIN.
+
+The service writes failed confirmations and every change to a PIN or passkey as one JSON line (`"type":"security_event"`) to the log of the hosting platform. Set the retention of that log to what your procedures require.
+
+To get important events right away, name a GitHub issue in `matrices/signature_trust.json`. The service posts them there as comments and mentions the signer, and GitHub notifies everyone who follows the issue:
+
+```json
+"owner/repo": { "security_log": "owner/private-repo#1" }
+```
+
+- Use an issue in a **private** repository, and install the QMS GitHub App on it.
+- It gets: paused PIN entry, new PINs, added and removed passkeys, and a login that belongs to another GitHub account than the registered one.
+- PINs never appear in either log.
+
 ## Setup After GitHub Login
 
 The PIN or passkey confirms that the signer is present and means to sign at that moment. It is not independent of the GitHub account: anyone with access to a signer's logged-in GitHub session can set a new PIN or add a passkey, and then sign.
 
-This keeps signing simple. Each attestation records when the PIN or passkey in use was set up (`pin_set_at`, or `credential_enrolled_at` under `passkey`), so one set up just before a signature is visible on that signature. Removing passkeys is not recorded.
+This keeps signing simple. Each attestation records when the PIN or passkey in use was set up (`pin_set_at`, or `credential_enrolled_at` under `passkey`), so one set up just before a signature is visible on that signature. The [security log](#security-log) has every change.
 
 Decide in your own `SOP-006` validation whether this is enough for your records. Two-factor authentication on GitHub and locked screens reduce the risk.
 

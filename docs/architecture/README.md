@@ -208,6 +208,7 @@ Signature requests, attestations, and completion notices are PR or issue comment
 `matrices/signature_trust.json` is optional. It lists, per repository:
 
 - `signing_keys`: public keys of the signature service with the time they are valid, see the [service guide](../../services/signature-worker/README.md#signing-key)
+- `security_log`: an issue in a private repository that gets security events, see the [service guide](../../services/signature-worker/README.md#security-log)
 - `former_names`: earlier repository names
 - `pinned_comments`: genuine comments that an earlier app or a person posted (comment ID to SHA-256 of the comment text)
 

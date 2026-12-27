@@ -3,7 +3,7 @@ import { createHash, generateKeyPairSync, verify } from "node:crypto";
 import { createRequire } from "node:module";
 import { afterEach, beforeEach, describe, test } from "node:test";
 import { EvidenceReader, type IssueComment, type RepositoryTrust, type SignerProfile } from "../src/evidence.ts";
-import { PLATFORMS, REGISTRY, REPO, TRUST, hiddenField, login, makeVars, sha256, type Service } from "./helpers.ts";
+import { HASH, PLATFORMS, REGISTRY, REPO, TRUST, hiddenField, login, makeVars, sha256, type Service } from "./helpers.ts";
 
 const require = createRequire(import.meta.url);
 const scripts = "../../../.github/scripts";
@@ -98,6 +98,31 @@ for (const { name, open } of PLATFORMS.filter((platform) => /memory|files|Worker
     });
   });
 }
+
+describe("Pages", () => {
+  test("show what is signed, cannot be framed or cached, and need no inline script", async () => {
+    const service = await PLATFORMS[0].open({ PASSKEY_ENABLED: "true" });
+    try {
+      const responses = [await service.send(`/sign?repo=${REPO}&pr=7&signer=alice`), await service.send("/nothing-here")];
+      const setup = await login(service);
+      assert.match(setup, /You are signing<\/div><div class="v">Change &lt;the&gt; SOP/);
+      assert.ok(setup.includes(HASH));
+      responses.push(await service.send("/pin/complete", { session_token: hiddenField(setup, "session_token"), mode: "setup", pin: "1", pin_confirm: "1" }));
+      for (const response of responses) {
+        const policy = response.headers.get("content-security-policy")!;
+        assert.match(policy, /frame-ancestors 'none'/);
+        assert.match(policy, /script-src 'self'/);
+        assert.equal(response.headers.get("cache-control"), "no-store");
+        assert.doesNotMatch(await response.text(), /<script>|javascript:|\son[a-z]+=/);
+      }
+      const script = await service.send("/assets/page.js");
+      assert.match(script.headers.get("content-type")!, /^text\/javascript/);
+      new Function(await script.text());
+    } finally {
+      await service.close();
+    }
+  });
+});
 
 describe("The record is checked on GitHub", () => {
   let service: Service;

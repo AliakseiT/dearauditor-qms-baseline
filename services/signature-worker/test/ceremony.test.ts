@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { afterEach, beforeEach, describe, test } from "node:test";
-import { HASH, PLATFORMS, REPO, SIGNER, STRANGER, hiddenField, login, type Service } from "./helpers.ts";
+import { HASH, PLATFORMS, REPO, SIGNER, STRANGER, TRUST, hiddenField, login, type Service } from "./helpers.ts";
 
 const KEY = `pin:v1:gh:${SIGNER.id}`;
 const DAY = 86400;
@@ -100,10 +100,45 @@ for (const { name, skip, open } of PLATFORMS) {
 
       const session_token = hiddenField(await login(service), "session_token");
       const wrong = await service.send("/pin/complete", { session_token, mode: "verify", pin: "654321" });
-      assert.equal(wrong.status, 403);
+      assert.equal(wrong.status, 400);
+      const page = await wrong.text();
+      assert.match(page, /Wrong PIN\. 4 tries left/);
+      assert.equal(hiddenField(page, "session_token"), session_token, "the signer can try again on the same page");
       assert.equal(service.github.attestations().length, 0);
       const right = await service.send("/pin/complete", { session_token, mode: "verify", pin: "123456" });
       assert.equal(right.status, 200);
+      assert.equal(service.github.attestations().length, 1);
+    });
+
+    test("pauses PIN entry after 5 wrong PINs, and reports it", async () => {
+      service.github.files[TRUST] = { repositories: { [REPO]: { security_log: `${REPO}#99` } } };
+      await setPin();
+      service.github.comments.length = 1;
+      service.github.securityLog.length = 0;
+      const session_token = hiddenField(await login(service), "session_token");
+      const enter = async (fields: Record<string, string>) => (await service.send("/pin/complete", { session_token, ...fields })).text();
+      for (let i = 0; i < 4; i += 1) assert.match(await enter({ mode: "verify", pin: "654321" }), /Wrong PIN/);
+      assert.equal(service.github.securityLog.length, 0);
+      assert.match(await enter({ mode: "verify", pin: "654321" }), /Entry is paused/);
+      assert.match(await enter({ mode: "verify", pin: "123456" }), /Entry is paused/);
+      assert.match(await enter({ mode: "setup", pin: "111222", pin_confirm: "111222" }), /Entry is paused/);
+      assert.equal(service.github.attestations().length, 0);
+
+      assert.equal(service.github.securityLog.length, 1);
+      assert.match(service.github.securityLog[0], /@alice entered a wrong PIN 5 times/);
+      assert.doesNotMatch(service.github.securityLog[0], /654321|123456/);
+      const event = JSON.parse(service.github.securityLog[0].match(/```json\n([\s\S]*?)\n```/)![1]);
+      assert.equal(event.event, "pin_paused");
+      assert.equal(event.actor_id, SIGNER.id);
+
+      const [key] = [`failures:v1:pin:gh:${SIGNER.id}`];
+      await service.store.put(key, JSON.stringify({ failures: 5, expires_at_epoch: now() - 1 }), { expirationTtl: DAY });
+      assert.match(await enter({ mode: "verify", pin: "123456" }), /Signature Recorded/);
+    });
+
+    test("signs although the security log cannot be reached", async () => {
+      service.github.files[TRUST] = { repositories: { [REPO]: { security_log: "not an issue" } } };
+      assert.equal((await setPin()).status, 200);
       assert.equal(service.github.attestations().length, 1);
     });
 
