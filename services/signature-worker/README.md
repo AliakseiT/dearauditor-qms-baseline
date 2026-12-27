@@ -242,6 +242,34 @@ Codes are created at `https://<your address>/setup?repo=<owner/repo>`. A code wo
 - An issuer who gets into a signer's open GitHub session can create a code, add a passkey, and sign as that person. Choose issuers accordingly. Each code and passkey is logged, and with a [security log](#security-log) the signer is mentioned there, which notifies them if they can read that issue.
 - The people who can deploy the service or change its secrets stay outside these checks. Limit and review that access.
 
+## Protect the Repository
+
+The service can only be as trustworthy as the repository around it. `node tools/check_signature_protection.mjs` reads the settings with your `gh` login and lists what is open. It changes nothing.
+
+| Point | How to close it |
+|---|---|
+| Signing key, security log, signer accounts | See [Signing Key](#signing-key), [Security Log](#security-log), and step 2 of [Strict Mode](#strict-mode) |
+| Evidence app | Keep the app that posts signature requests out of reach of other branches, see below |
+| Deploy secrets | Create the environment `signature-service`, allow only `main`, move `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` into it, and delete them from the repository secrets. The Google Cloud, AWS, and Azure deploys use no stored secret and accept only `main` |
+| Branch protection | Require a pull request and the checks `test` and `test_scripts`, and do not let administrators bypass the rules |
+| Pinned actions | In Settings > Actions > General, require actions to be pinned to a full-length commit SHA. All workflows here already are |
+| Immutable releases | In Settings > General > Releases, enable immutable releases |
+
+**Evidence app.** A workflow on any branch can read repository secrets, so everyone with write access can act as the QMS GitHub App. To prevent this for signature evidence, use a second app for it:
+
+1. Create a second GitHub App with the same permissions, and install it on the repository.
+2. Create the environment `qms-evidence`, and allow only `main` under "Deployment branches and tags".
+3. Add the ID and key of the second app to this environment, as `QMS_BOT_APP_ID` and `QMS_BOT_APP_PRIVATE_KEY`. The 2.x and 3.x workflows then use it. The repository secrets stay as they are, for the 1.x workflows.
+4. Give the signature service the ID and key of the second app too.
+5. Set the repository variable `QMS_SIGNATURE_APP_ID` to the ID of the second app. Workflow 2.3 needs it: it runs on release tags, which cannot use the environment.
+6. Name the earlier app in `matrices/signature_trust.json`. Its comments count until `valid_until`, so set the time of the switch:
+
+   ```json
+   "owner/repo": { "former_apps": [{ "app_id": "123456", "valid_until": "2027-01-15T00:00:00Z" }] }
+   ```
+
+Do this while no signature request is open, and test it with the next merged pull request: 2.1 must post its signature request. If GitHub refuses the job because of the environment's branch rule, allow all branches again and report it. By [GitHub's documentation](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#pull_request), workflows for a merged pull request run on the branch it was merged into, so the rule should fit.
+
 ## GitHub OAuth App
 
 Use a standard GitHub OAuth App (not a GitHub App installation flow). In adopter deployments, create this OAuth App under the adopting company's GitHub organization or account so signer identity verification stays inside the adopter's regulated trust boundary:

@@ -152,8 +152,8 @@ flowchart LR
 | `1.4_qms_content_gate.yml` | `pull_request` | Validates revision-history, README navigation/index, training-matrix synchronization, ISO 9001 matrix publication/mapping, configured record-index sanity checks, and risk-record schema validation for controlled content changes. | Active |
 | `1.5_pr_description_gate.yml` | `pull_request` | Validates that the PR body contains structural headers for `Summary`, `Why` (or `Context`), and `Validation` (or `Testing`). | Active |
 | `1.6_release_evidence_gate.yml` | `pull_request` on release notes | Reports controlled-document signature coverage and traceability coverage for QMS release-note PRs; report mode does not block merges while historical evidence coverage is being baselined. | Report mode |
-| `1.7_signature_service_checks.yml` | `pull_request` on signature worker paths | Runs the signing-ceremony tests on Node, Firestore, and the Workers runtime, and builds both deployment artifacts. | Active |
-| `1.8_workflow_script_checks.yml` | `pull_request` on workflow, script, and trust-file paths | Tests the shared signature evidence reader, the signature steps of the 2.x and 3.x workflows, and the Python policy scripts. | Active |
+| `1.7_signature_service_checks.yml` | `pull_request` | Runs the signing-ceremony tests on every supported platform and builds the deployment artifacts, if the PR affects the signature worker. | Active |
+| `1.8_workflow_script_checks.yml` | `pull_request` | Tests the shared signature evidence reader, the signature steps of the 2.x and 3.x workflows, and the Python policy scripts. | Active |
 
 ### 7.2 Signature and Publication Gates
 | Workflow | Primary trigger | Purpose | Status |
@@ -163,7 +163,7 @@ flowchart LR
 | `2.2_publish_qms_records.yml` | `pull_request` (closed, merged) | Waits for signatures, packages changed execution record artifacts under `records/`, groups risk/usability bundles where required, and publishes immutable releases. Files under `records/releases/` are excluded because they belong to the QMS baseline release flow, not the execution-record publication flow. | Active |
 | `2.3_publish_qms_release.yml` | `push` on QMS release tag | Packages the approved repository state, publishes the formal QMS release bundle, closes the linked release-plan issue after successful publication, and dispatches the release-package signature request. It is serialized per release tag and treats an existing immutable release with both expected assets as already published. | Active |
 | `2.4_signature_attestation_title_page.yml` | `issue_comment` | Supports signature-certificate generation for attestation packages. | Active support workflow |
-| `2.7_qms_release_signature_flow.yml` | `release`, `issue_comment`, `workflow_dispatch` | Posts release-signature requests on the release-plan issue, binds signatures to the published immutable `QMS-*` release package, publishes the release attestation assets as a separate immutable `sig-qms-release-*` evidence release, and closes the release-plan issue after completion. Non-`QMS-*` GitHub Release events are ignored for request creation. | Active |
+| `2.7_qms_release_signature_flow.yml` | `workflow_dispatch` (by 2.3), `issue_comment` | Posts release-signature requests on the release-plan issue, binds signatures to the published immutable `QMS-*` release package, publishes the release attestation assets as a separate immutable `sig-qms-release-*` evidence release, and closes the release-plan issue after completion. | Active |
 | `2.8_publish_qms_release_tag.yml` | `pull_request` (closed/labeled on QMS release notes), `workflow_dispatch` | Creates the formal `QMS-*` release tag at the merge commit only for merged PRs with `signature/complete`, an approved QMS release-notes record, a matching release-plan issue pointer, and a release-change attribution to that PR. | Active |
 
 ### 7.3 Training Lifecycle
@@ -176,11 +176,13 @@ flowchart LR
 ### 7.4 Platform and Maintenance Operations
 | Workflow | Primary trigger | Purpose | Status |
 |---|---|---|---|
-| `4.1_deploy_signature_worker.yml` | `workflow_dispatch` | Deploys the Cloudflare signature worker. | Active |
+| `4.1_deploy_signature_worker.yml` | `workflow_dispatch` | Deploys the Cloudflare signature worker. Runs in the environment `signature-service`, which can limit the deploy secrets to `main`. | Active |
 | `4.2_artifact_quota_cleanup.yml` | `workflow_dispatch` | Deletes old workflow artifacts to control storage quota. | Active maintenance |
 | `4.3_deploy_signature_service_gcp.yml` | `workflow_dispatch` | Alternative to `4.1`: builds the signature worker image and deploys it to Cloud Run by digest, using Workload Identity Federation. | Optional |
 | `4.4_deploy_signature_service_aws.yml` | `workflow_dispatch` | Alternative to `4.1`: publishes the signature worker as a new AWS Lambda version and switches the public URL to it, using OpenID Connect. | Optional |
 | `4.5_deploy_signature_service_azure.yml` | `workflow_dispatch` | Alternative to `4.1`: builds the signature worker image and deploys it to Azure Container Apps by digest, using OpenID Connect. | Optional |
+
+Jobs of the 2.x and 3.x workflows that act as the QMS GitHub App run in the environment `qms-evidence`. A repository can keep the app for signature evidence there, limited to `main`. [`services/signature-worker/README.md`](../../services/signature-worker/README.md#protect-the-repository) explains the setup, and `tools/check_signature_protection.mjs` checks it.
 
 ## 8. External Dependencies and Trust Boundaries
 | Dependency | Boundary | Purpose |

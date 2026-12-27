@@ -15,7 +15,7 @@ Use two complementary export modes:
 2. Snapshot package
    Produces a restorable/exportable package for one repository state:
    - repository metadata
-   - tag and release metadata
+   - tag and release metadata, without unpublished draft releases
    - issues plus issue comments
    - pull requests plus review metadata
    - git bundle of the repository (`--all`)
@@ -82,5 +82,7 @@ The principle is simple: this repo ships the portable mechanism; SDLC owns the r
 ## CLI Entry Points
 
 - `tools/export_github_qms.py catalog --repo-root . --output /path/to/catalog`
-- `tools/export_github_qms.py snapshot --repo-root . --output /path/to/export --download-release-assets`
+- `tools/export_github_qms.py snapshot --repo-root /path/to/mirror.git --output /path/to/export --download-release-assets`
 - `tools/validate_github_qms_export.py /path/to/export`
+
+For a backup, make a fresh mirror first: `git clone --mirror https://github.com/<owner>/<repo>.git /path/to/mirror.git`. The bundle contains every branch and tag of `--repo-root`. From a working copy it would also contain your unpublished branches, and miss what you have not fetched.

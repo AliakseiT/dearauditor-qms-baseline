@@ -75,14 +75,14 @@ jobs:
 
     steps:
       - name: Checkout target QMS ref
-        uses: actions/checkout@v5
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
           ref: ${{ inputs.target_ref }}
           fetch-depth: 0
           path: target-qms
 
       - name: Checkout private conformance kit
-        uses: actions/checkout@v5
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
           repository: ${{ inputs.kit_repository }}
           ref: ${{ inputs.kit_ref }}
@@ -90,12 +90,12 @@ jobs:
           path: conformance-kit
 
       - name: Setup pnpm
-        uses: pnpm/action-setup@v6
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
         with:
           version: 10.24.0
 
       - name: Setup Node.js
-        uses: actions/setup-node@v5
+        uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
         with:
           node-version: 22
           cache: "pnpm"
@@ -180,7 +180,7 @@ jobs:
 
       - name: Upload temporary review artifacts
         id: review_artifacts
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
         with:
           name: qms-vv-review-${{ steps.ids.outputs.run_id }}
           path: |

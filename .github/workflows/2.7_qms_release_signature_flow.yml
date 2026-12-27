@@ -2,8 +2,6 @@ name: 2.7 QMS Release Signature Flow
 run-name: 2.7 QMS Release Signature Flow
 
 on:
-  release:
-    types: [published]
   workflow_dispatch:
     inputs:
       release_tag:
@@ -21,27 +19,25 @@ env:
   QMS_RELEASE_TAG_REGEX: '^QMS-[0-9]{4}-[0-9]{2}-[0-9]{2}-R[0-9]{3}$'
 
 concurrency:
-  group: qms-release-signature-${{ github.event.release.tag_name || github.event.inputs.release_tag || github.event.issue.number || github.run_id }}
+  group: qms-release-signature-${{ github.event.inputs.release_tag || github.event.issue.number || github.run_id }}
   cancel-in-progress: false
 
 jobs:
   request_release_signature:
-    if: >-
-      github.event_name == 'workflow_dispatch' ||
-      (
-        github.event_name == 'release' &&
-        startsWith(github.event.release.tag_name, 'QMS-')
-      )
+    if: github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
+    environment:
+      name: qms-evidence
+      deployment: false
     steps:
       - name: Checkout default branch
-        uses: actions/checkout@v5
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
           ref: ${{ github.event.repository.default_branch }}
 
       - name: Create GitHub App token for release and issue operations
         id: app_token
-        uses: actions/create-github-app-token@v3
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
         with:
           app-id: ${{ secrets.QMS_BOT_APP_ID }}
           private-key: ${{ secrets.QMS_BOT_APP_PRIVATE_KEY }}
@@ -51,17 +47,14 @@ jobs:
 
       - name: Resolve QMS release target
         id: release
-        uses: actions/github-script@v8
+        uses: actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd # v8.0.0
         env:
           RELEASE_TAG_INPUT: ${{ github.event.inputs.release_tag || '' }}
           QMS_RELEASE_TAG_REGEX: ${{ env.QMS_RELEASE_TAG_REGEX }}
         with:
           github-token: ${{ steps.app_token.outputs.token }}
           script: |
-            const inputTag = String(process.env.RELEASE_TAG_INPUT || '').trim().replace(/^refs\/tags\//, '');
-            const releaseTag = context.eventName === 'release'
-              ? String(context.payload.release?.tag_name || '').trim()
-              : inputTag;
+            const releaseTag = String(process.env.RELEASE_TAG_INPUT || '').trim().replace(/^refs\/tags\//, '');
             const regex = new RegExp(String(process.env.QMS_RELEASE_TAG_REGEX || '^QMS-[0-9]{4}-[0-9]{2}-[0-9]{2}-R[0-9]{3}$'));
             if (!regex.test(releaseTag)) {
               core.setFailed(`Release tag '${releaseTag}' does not match ${regex}.`);
@@ -231,7 +224,7 @@ jobs:
 
       - name: Resolve signer slots from release decision PR
         id: signers
-        uses: actions/github-script@v8
+        uses: actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd # v8.0.0
         env:
           QMS_BOT_APP_ID: ${{ secrets.QMS_BOT_APP_ID }}
           QMS_SIGNATURE_APP_ID: ${{ vars.QMS_SIGNATURE_APP_ID }}
@@ -268,7 +261,7 @@ jobs:
             core.setOutput('eligible_signers_csv', signers.map((entry) => '@' + String(entry.signer || '').trim().toLowerCase()).filter(Boolean).join(', '));
 
       - name: Post release signature request on planning issue
-        uses: actions/github-script@v8
+        uses: actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd # v8.0.0
         env:
           QMS_BOT_APP_ID: ${{ secrets.QMS_BOT_APP_ID }}
           QMS_SIGNATURE_APP_ID: ${{ vars.QMS_SIGNATURE_APP_ID }}
@@ -499,10 +492,13 @@ jobs:
         contains(github.event.comment.body, '<!-- part11-native-attestation -->')
       )
     runs-on: ubuntu-latest
+    environment:
+      name: qms-evidence
+      deployment: false
     steps:
       - name: Create GitHub App token for release and issue operations
         id: app_token
-        uses: actions/create-github-app-token@v3
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
         with:
           app-id: ${{ secrets.QMS_BOT_APP_ID }}
           private-key: ${{ secrets.QMS_BOT_APP_PRIVATE_KEY }}
@@ -511,13 +507,13 @@ jobs:
             ${{ github.event.repository.name }}
 
       - name: Checkout default branch
-        uses: actions/checkout@v5
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
           token: ${{ steps.app_token.outputs.token }}
           ref: ${{ github.event.repository.default_branch }}
 
       - name: Setup Python
-        uses: actions/setup-python@v6
+        uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6.3.0
         with:
           python-version: '3.11'
 
@@ -526,7 +522,7 @@ jobs:
 
       - name: Aggregate release signature evidence
         id: aggregate
-        uses: actions/github-script@v8
+        uses: actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd # v8.0.0
         env:
           QMS_BOT_APP_ID: ${{ secrets.QMS_BOT_APP_ID }}
           QMS_SIGNATURE_APP_ID: ${{ vars.QMS_SIGNATURE_APP_ID }}
@@ -727,7 +723,7 @@ jobs:
 
       - name: Mark release issue complete and close
         if: steps.aggregate.outputs.all_required_collected == 'true'
-        uses: actions/github-script@v8
+        uses: actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd # v8.0.0
         env:
           RELEASE_TAG: ${{ steps.aggregate.outputs.release_tag }}
           RELEASE_URL: ${{ steps.aggregate.outputs.release_url }}

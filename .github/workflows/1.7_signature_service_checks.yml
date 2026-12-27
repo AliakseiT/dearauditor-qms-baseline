@@ -2,27 +2,41 @@ name: 1.7 Signature Service Checks
 
 on:
   pull_request:
-    paths:
-      - services/signature-worker/**
-      - .github/scripts/signature-*.js
-      - .github/workflows/1.7_signature_service_checks.yml
-      - .github/workflows/4.[1345]_deploy_*.yml
 
 permissions:
   contents: read
+  pull-requests: read
 
 jobs:
+  # GitHub counts a skipped job as passed, so "test" can be a required check. It
+  # is skipped only if this job found that nothing changed, not if it failed.
+  changes:
+    runs-on: ubuntu-latest
+    outputs:
+      service: ${{ steps.files.outputs.service }}
+    steps:
+      - name: Look for changes that affect the signature service
+        id: files
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          files="$(gh api --paginate "repos/${GITHUB_REPOSITORY}/pulls/${{ github.event.number }}/files" --jq '.[] | .filename, (.previous_filename // empty)')"
+          pattern='^(services/signature-worker/|tools/verify_signed_attestation\.mjs$|\.github/scripts/signature-|\.github/workflows/(1\.7|4\.[1345])_)'
+          if ! grep -qE "$pattern" <<< "$files"; then echo "service=false" >> "$GITHUB_OUTPUT"; fi
+
   test:
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.service != 'false' }}
     runs-on: ubuntu-latest
     defaults:
       run:
         working-directory: services/signature-worker
     steps:
       - name: Checkout
-        uses: actions/checkout@v5
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
 
       - name: Setup Node
-        uses: actions/setup-node@v5
+        uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
         with:
           node-version: '24'
 
