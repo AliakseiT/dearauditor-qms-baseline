@@ -16,14 +16,14 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout base ref (trusted) for the shared role matcher
-        uses: actions/checkout@v5
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
           ref: ${{ github.event.pull_request.base.sha }}
           persist-credentials: false
 
       - name: Create GitHub App token for PR merge/comment
         id: app_token
-        uses: actions/create-github-app-token@v3
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
         with:
           app-id: ${{ secrets.QMS_BOT_APP_ID }}
           private-key: ${{ secrets.QMS_BOT_APP_PRIVATE_KEY }}
@@ -32,7 +32,7 @@ jobs:
             ${{ github.event.repository.name }}
 
       - name: Enable auto-merge when assigned reviewers approved
-        uses: actions/github-script@v8
+        uses: actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd # v8.0.0
         with:
           github-token: ${{ steps.app_token.outputs.token }}
           script: |

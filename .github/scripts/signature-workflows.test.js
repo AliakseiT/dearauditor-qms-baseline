@@ -234,3 +234,23 @@ test('every step that uses the evidence reader has a checkout and the app ID', (
     }
   }
 });
+
+// Except on tags: everyone with write access can push one, so the environment allows only the default branch.
+test('jobs that act as the evidence app run in the qms-evidence environment', () => {
+  const workflows = path.join(ROOT, '.github/workflows');
+  for (const file of fs.readdirSync(workflows).filter((name) => /^[23]\./.test(name))) {
+    const text = fs.readFileSync(path.join(workflows, file), 'utf8');
+    for (const job of text.split(/\n {2}(?=[a-z_]+:\n {4})/).slice(1).filter((part) => part.includes('secrets.QMS_BOT_APP_PRIVATE_KEY'))) {
+      assert.match(job, /\n {4}environment:\n {6}name: qms-evidence\n {6}deployment: false\n/, `${file}: ${job.split('\n')[0]}`);
+    }
+  }
+});
+
+test('every action is pinned to a commit', () => {
+  const workflows = path.join(ROOT, '.github/workflows');
+  for (const file of fs.readdirSync(workflows)) {
+    for (const [, action] of fs.readFileSync(path.join(workflows, file), 'utf8').matchAll(/uses: ([^\s#]+\/[^\s#]+)/g)) {
+      assert.match(action, /^\.\/|@[a-f0-9]{40}$/, `${file}: ${action}`);
+    }
+  }
+});
