@@ -2,17 +2,11 @@ import assert from "node:assert/strict";
 import { createHash, createPublicKey, verify } from "node:crypto";
 import { afterEach, beforeEach, describe, test } from "node:test";
 import { Authenticator } from "./authenticator.ts";
-import { BASE_URL, HASH, PLATFORMS, SIGNER, hiddenField, login, type Service } from "./helpers.ts";
+import { BASE_URL, HASH, PLATFORMS, SIGNER, hiddenField, login, optionsOf, type Service } from "./helpers.ts";
 
 const KEY = `passkey:v1:gh:${SIGNER.id}`;
 const PIN_KEY = `pin:v1:gh:${SIGNER.id}`;
 const now = () => Math.floor(Date.now() / 1000);
-
-function optionsOf(page: string, kind: "create" | "get"): { challenge: string; [key: string]: any } {
-  const match = page.match(new RegExp(`data-passkey="${kind}" data-options="([^"]+)"`));
-  assert.ok(match, `page has no passkey '${kind}' form`);
-  return JSON.parse(match[1].replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&"));
-}
 
 for (const { name, skip, open } of PLATFORMS) {
   describe(`Passkey ceremony: ${name}`, { skip }, () => {
@@ -265,12 +259,11 @@ for (const { name, skip, open } of PLATFORMS) {
     const service = await open();
     try {
       const page = await login(service);
-      const done = await service.send("/pin/complete", {
-        session_token: hiddenField(page, "session_token"), mode: "setup", pin: "123456", pin_confirm: "123456",
-      });
+      const session_token = hiddenField(page, "session_token");
+      const done = await service.send("/pin/complete", { session_token, mode: "setup", pin: "123456", pin_confirm: "123456" });
       assert.doesNotMatch(await done.text(), /passkey/i);
       for (const path of ["/passkey/complete", "/passkey/enrol", "/passkey/remove"]) {
-        assert.equal((await service.send(path, {})).status, 404);
+        assert.equal((await service.send(path, { session_token })).status, 404);
       }
     } finally {
       await service.close();

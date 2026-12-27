@@ -31,9 +31,9 @@ def render(tmp_path: Path, signer: dict, **attestation: object) -> str:
 def test_shows_name_role_meaning_time_method_and_key(tmp_path: Path) -> None:
     text = render(
         tmp_path,
-        {**SIGNER, "attestation_id": "0123abcd", "auth_method": "QMS passkey", "service_signature": {"kid": "key-1"}},
+        {**SIGNER, "attestation_id": "0123abcd", "auth_method": "QMS passkey", "service_signature": {"kid": "key-1"}, "attestation_payload": {"policy": "strict"}},
     )
-    for expected in ("Alice Example", "@alice", "Quality Assurance Lead", "Approved Quality Record", "02 Jan 2026", "0123abcd", "QMS passkey", "key-1"):
+    for expected in ("Alice Example", "@alice", "Quality Assurance Lead", "Approved Quality Record", "02 Jan 2026", "0123abcd", "QMS passkey, strict mode", "key-1"):
         assert expected in text
 
 

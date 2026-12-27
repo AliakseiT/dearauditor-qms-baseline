@@ -34,6 +34,7 @@ for (const { name, skip, open } of PLATFORMS) {
         version: "PART11-CF-WORKER-V3",
         service_version: "2026-01-01-test",
         mode: "cloudflare_worker_github_oauth_pin",
+        policy: "standard",
         repository: "acme/qms",
         record_type: "pull_request",
         record_number: 7,
