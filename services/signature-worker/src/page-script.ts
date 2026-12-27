@@ -86,7 +86,7 @@ export const PAGE_SCRIPT = `(function () {
         button.disabled = false;
         status.textContent = error && error.name === 'InvalidStateError'
           ? 'This device already has a passkey for you.'
-          : 'Your device did not confirm. Try again' + (form.dataset.passkey === 'get' ? ', or use your PIN.' : '.');
+          : 'Your device did not confirm. Try again' + (document.getElementById('pin') && form.dataset.passkey === 'get' ? ', or use your PIN.' : '.');
       });
     });
   });

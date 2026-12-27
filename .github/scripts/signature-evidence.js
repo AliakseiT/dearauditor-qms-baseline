@@ -10,7 +10,8 @@
 //
 // Once a repository lists a signing key of the signature service in its trust
 // file, an attestation also needs a valid signature with that key.
-// services/signature-worker/src/evidence.ts applies the same rules. The cases
+// With `strict_mode` in that file, only signatures made in strict mode count from
+// its date on. services/signature-worker/src/evidence.ts applies the same rules. The cases
 // in signature-cases.js test both.
 //
 // Unit-tested in signature-evidence.test.js. Pure JS, no dependencies.
@@ -99,6 +100,19 @@ function readSigningKeys(entries = []) {
   });
 }
 
+// The time from which only signatures made in strict mode count, or Infinity.
+function readStrictSince(trust, signingKeys) {
+  if (!trust.strict_mode) return Infinity;
+  const since = Date.parse(trust.strict_mode.from);
+  // Without the service's signature, the mode of an attestation would be only a claim.
+  if (!signingKeys.some((key) => key.from <= since)) {
+    throw new Error(`${TRUST_FILE}: strict_mode needs a valid 'from' and a signing key from that time on.`);
+  }
+  return since;
+}
+
+const isStrictSignature = (payload) => payload.policy === 'strict' && payload.passkey?.user_verified === true;
+
 const signingKeyAt = (keys, kid, time) => keys.find((key) => key.kid === kid && key.from <= time && time < key.until);
 
 // Returns the payload text of a compact JWS, or null. Only the one algorithm
@@ -141,6 +155,7 @@ function createEvidence({ repository, appIds, trust = {}, accounts = {} }) {
   const signingKeys = readSigningKeys(trust.signing_keys);
   // From the first key on, every attestation needs the service's signature.
   const signedSince = Math.min(...signingKeys.map((key) => key.from));
+  const strictSince = readStrictSince(trust, signingKeys);
 
   const isPinned = (comment) => pinnedComments[String(comment.id)] === sha256(comment.body || '');
 
@@ -238,8 +253,13 @@ function createEvidence({ repository, appIds, trust = {}, accounts = {} }) {
     if (!isPinned(comment) && !hashes.includes(attestation.target_hash)) return 'does not match the current record';
     if (attestation.meaning_of_signature !== request.meaning) return 'has a different meaning than requested';
     if (!isRequestedSigner(attestation, request)) return 'signer or role was not requested';
+    if (isPinned(comment)) return '';
     const account = accounts[attestation.login];
-    if (!isPinned(comment) && account && account !== attestation.actor_id) return 'signer is not the GitHub account in the signer registry';
+    if (account && account !== attestation.actor_id) return 'signer is not the GitHub account in the signer registry';
+    if (Date.parse(comment.created_at) >= strictSince) {
+      if (!isStrictSignature(attestation.payload)) return 'was not made in strict mode';
+      if (!account) return 'signer has no github_id in the signer registry, which strict mode needs';
+    }
     return '';
   }
 
@@ -306,6 +326,6 @@ function logRejected(core, rejected) {
 }
 
 module.exports = {
-  ATTESTATION_MARKERS, ATTESTATION_TYPE, REQUEST_MARKERS, createEvidence, fromWorkflow, hasMarker, isSameRequest, loadAccounts,
-  loadTrust, logRejected, readSigningKeys, sha256, signingKeyAt, toEvidenceEntry, verifyJws,
+  ATTESTATION_MARKERS, ATTESTATION_TYPE, REQUEST_MARKERS, createEvidence, fromWorkflow, hasMarker, isSameRequest,
+  isStrictSignature, loadAccounts, loadTrust, logRejected, readSigningKeys, readStrictSince, sha256, signingKeyAt, toEvidenceEntry, verifyJws,
 };

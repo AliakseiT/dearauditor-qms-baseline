@@ -8,7 +8,7 @@ import { join } from "node:path";
 import { describe, test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { Authenticator } from "./authenticator.ts";
-import { BASE_URL, HASH, PLATFORMS, REPO, hiddenField, login } from "./helpers.ts";
+import { BASE_URL, HASH, PLATFORMS, REPO, hiddenField, login, optionsOf } from "./helpers.ts";
 
 // From the signing page to the auditor's check: what the service posts goes
 // through the evidence reader of the workflows into a file for the tool.
@@ -25,8 +25,6 @@ async function publish() {
     const { keys } = (await (await service.send("/.well-known/signature-keys.json")).json()) as { keys: object[] };
     const trust = { signing_keys: [{ ...keys[0], valid_from: "1970-01-01T00:00:00Z" }] };
     const device = new Authenticator(BASE_URL);
-    const optionsOf = (page: string, kind: string) =>
-      JSON.parse(page.match(new RegExp(`data-passkey="${kind}" data-options="([^"]+)"`))![1].replaceAll("&quot;", '"').replaceAll("&#39;", "'"));
     let page = await login(service);
     page = await (await service.send("/passkey/enrol", { session_token: hiddenField(page, "session_token"), credential: device.create(optionsOf(page, "create")) })).text();
     await service.send("/passkey/complete", { session_token: hiddenField(page, "session_token"), credential: device.get(optionsOf(page, "get")) });
@@ -95,6 +93,7 @@ describe("tools/verify_signed_attestation.mjs", () => {
     "an unknown key": [(_, __, trust) => { trust.signing_keys = []; }, /no valid signature/],
     "a changed statement": [(entry) => { entry.attestation_payload.passkey.assertion.statement += " "; }, /device signed another statement/],
     "a changed device signature": [(entry) => { const a = entry.attestation_payload.passkey.assertion; a.authenticator_data = a.client_data_json; }, /passkey/],
+    "a standard signature in strict mode": [(_, __, trust) => { trust.strict_mode = { from: "1970-01-01T00:00:00Z" }; }, /not made in strict mode/],
     "no signatures": [(_, file) => { file.signed_attestations = []; }, /no signatures/],
   };
   for (const [name, [tamper, message]] of Object.entries(tampering)) {
