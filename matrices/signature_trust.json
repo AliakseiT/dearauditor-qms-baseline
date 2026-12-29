@@ -5,6 +5,13 @@
       "former_names": [
         "AliakseiT/qms-lite"
       ],
+      "signing_keys": [
+        {
+          "kid": "GmUjy__V_ykF-Mmuj9YQtLlWBoGD1Ni1DfBXSwuQeSI",
+          "public_key_pem": "-----BEGIN PUBLIC KEY-----\nMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEtRINVI6zSaXTBOW1XbgsJJFczhql\nMad9TkTSjXaya/ZAsKNL4zuwgE8E4qvIey08KQE74TRB/jGYbX0FMGT7NA==\n-----END PUBLIC KEY-----\n",
+          "valid_from": "2027-01-11T00:00:00Z"
+        }
+      ],
       "pinned_comments": {
         "3981263413": "7c724a78b2ca19e487bcdbcfc65999c9c6d8185efcd366594d243d3419c6aab9",
         "3981263601": "2168681da5d88dd3369671246e052afa9fee9e99ca97ec24cf82af322f44aec3",
